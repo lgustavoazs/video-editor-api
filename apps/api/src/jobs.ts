@@ -14,6 +14,8 @@ export interface StoredRequest {
   logos?: { role: "brand" | "partner"; file: string }[];
   title?: string;
   cardCaptions?: { intro?: string; outro?: string; between?: string };
+  /** Sincronia com a música calculada no planejamento (para mostrar no estado do pedido). */
+  rhythm?: import("@video-editor/engine").RhythmInfo;
   /** Pré-visualização: fração da resolução da plataforma (ex.: 0,5 = 540x960). */
   scale?: number;
   encode?: { x264Preset?: string; crf?: number };

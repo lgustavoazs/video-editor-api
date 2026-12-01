@@ -320,3 +320,41 @@ describe("Fase 3D: demonstrações e texto dos cartões", () => {
     assert.equal(long.statusCode, 400, long.body);
   });
 });
+
+describe("Fase 3E: ritmo da música", () => {
+  test("pré-visualização com sincronia: batidas encontradas e informadas no pedido", async () => {
+    const { drums } = await import("../../../packages/engine/test/synthMusic.ts");
+    const x = drums(120, 12, 0.3);
+    const SR = 11025;
+    const wav = Buffer.alloc(44 + x.length * 2);
+    wav.write("RIFF", 0); wav.writeUInt32LE(36 + x.length * 2, 4); wav.write("WAVEfmt ", 8); wav.writeUInt32LE(16, 16);
+    wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(SR, 24); wav.writeUInt32LE(SR * 2, 28);
+    wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write("data", 36); wav.writeUInt32LE(x.length * 2, 40);
+    for (let i = 0; i < x.length; i++) wav.writeInt16LE(Math.round(Math.max(-1, Math.min(1, x[i]!)) * 20000), 44 + i * 2);
+    const form = new FormData();
+    form.append(
+      "options",
+      JSON.stringify({
+        preset: { extends: "limpo", id: "t3e", version: 1, name: "T", timing: { perPhotoMin: 1, perPhotoMax: 6, sync: { every: "auto", pulse: "bar" } } },
+        items: [{ file: "a" }, { file: "b" }, { file: "c" }],
+        audio: { file: "m", start: 0, duration: 8 },
+      }),
+    );
+    for (const [i, f] of ["a", "b", "c"].entries()) form.append(f, new Blob([await readFile(assets.photos[i]!)]), `${f}.jpg`);
+    form.append("m", new Blob([wav]), "m.wav");
+    const r = new Response(form);
+    const res = await api.app.inject({
+      method: "POST",
+      url: "/v1/previews",
+      payload: Buffer.from(await r.arrayBuffer()),
+      headers: { "content-type": r.headers.get("content-type")!, cookie },
+    });
+    assert.equal(res.statusCode, 202, res.body);
+    const body = res.json();
+    assert.equal(body.rhythm.synced, true);
+    assert.ok(Math.abs(body.rhythm.bpm - 120) < 1);
+    assert.equal(body.rhythm.beatsPerPhoto.length, 3);
+    const status = await api.app.inject({ method: "GET", url: `/v1/previews/${body.id}`, headers: { cookie } });
+    assert.equal(status.json().rhythm.synced, true);
+  });
+});

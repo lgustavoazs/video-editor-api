@@ -108,6 +108,19 @@ export interface TimingInput {
   clips?: number[];
   /** Sem ela, todas as passagens duram `transition`. */
   timeline?: TimelineShape;
+  /** Batidas da música: com elas, as fotos trocam numa batida (a transição termina nela). */
+  beats?: BeatGrid;
+}
+
+/** Batidas da música, em segundos a partir do início do vídeo. */
+export interface BeatGrid {
+  times: number[];
+  /** Intervalo entre batidas (s), para estender a grade além das batidas listadas. */
+  period: number;
+  /** Índice da primeira batida que abre um compasso de 4. */
+  downbeat: number;
+  /** Trocar de foto a cada N batidas, ou "auto" (número inteiro de batidas que preenche o trecho). */
+  every: "auto" | 1 | 2 | 4 | 8;
 }
 
 export interface TimingResult {
@@ -127,6 +140,8 @@ export interface TimingResult {
   /** Tempo médio em que cada foto fica visível sem estar em transição. */
   visiblePerPhoto: number;
   warnings: string[];
+  /** Com batidas: quantas batidas cada foto ocupou (na ordem das fotos). */
+  beatsPerPhoto?: number[];
 }
 
 /**
@@ -267,6 +282,12 @@ export function computeTiming(input: TimingInput): TimingResult {
     }
   }
 
+  if (input.beats) {
+    return syncToBeats({
+      ...input, shape, total, passageFrames, cardFrames, clipFrames, minFrames, transitionFrames, warnings, beats: input.beats,
+    });
+  }
+
   // Tempo visível por foto: (T + P - C - N·t) / N. Com passagens iguais, vira (T + (K-1)·t - C) / N.
   const passageSeconds = passageTotal / fps;
   const available = total + passageSeconds - fixedTotal - n * t;
@@ -324,4 +345,184 @@ export function computeTiming(input: TimingInput): TimingResult {
     visiblePerPhoto: baseFrames / fps - transitionFrames / fps,
     warnings,
   };
+}
+
+interface SyncInput extends TimingInput {
+  beats: BeatGrid;
+  shape: TimelineShape;
+  total: number;
+  passageFrames: number[];
+  cardFrames: number[];
+  clipFrames: number[];
+  minFrames: number[];
+  transitionFrames: number;
+  warnings: string[];
+}
+
+/**
+ * Fotos trocando na batida. Cada segmento i fica inteiro na tela no instante b(i) (fim da
+ * passagem que entra nele); a foto i dura b(i+1) - b(i) mais a passagem de entrada.
+ * Nas fotos, b(i+1) cai numa batida; cartões e clipes mantêm a duração deles, e a foto
+ * seguinte volta para a grade. Com "auto", cada foto recebe um número inteiro de batidas
+ * (de 4 em 4 ou de 2 em 2 quando cabe, para cair no compasso), recalculado a cada foto
+ * para preencher o trecho. A última foto termina junto com a música.
+ */
+function syncToBeats(input: SyncInput): TimingResult {
+  const { fps, shape, passageFrames: pf, minFrames, warnings, beats } = input;
+  const n = input.photoCount;
+  const periodF = beats.period * fps;
+  const grid = beats.times.map((t) => t * fps);
+  const lastGrid = grid.at(-1) ?? 0;
+  /** Batida j (em quadros), estendendo a grade além das batidas listadas. */
+  const beatAt = (j: number) => (j < grid.length ? grid[j]! : lastGrid + (j - grid.length + 1) * periodF);
+  /** Índice da primeira batida a partir de x (quadros), com folga de meio quadro. */
+  const indexFrom = (x: number) => {
+    let j = 0;
+    while (beatAt(j) < x - 0.5) j++;
+    return j;
+  };
+  const totalFrames0 = Math.round(input.total * fps);
+  const kinds = shape.kinds;
+  const fixedFrames: number[] = [];
+  let ci = 0;
+  let li = 0;
+  for (const kind of kinds) {
+    if (kind === "card") fixedFrames.push(input.cardFrames[ci++]!);
+    else if (kind === "clip") fixedFrames.push(input.clipFrames[li++]!);
+    else fixedFrames.push(0);
+  }
+  const lastPhoto = kinds.lastIndexOf("photo");
+  // Trecho fixo depois da última foto (cartões e clipes finais), em quadros de linha do tempo.
+  let tail = 0;
+  for (let i = lastPhoto + 1; i < kinds.length; i++) tail += fixedFrames[i]! - (pf[i - 1] ?? 0);
+
+  const minBeats = Math.max(1, Math.ceil(input.perPhotoMin / beats.period - 1e-6));
+  const maxBeats = Math.max(minBeats, Math.floor(input.perPhotoMax / beats.period + 1e-6));
+  const fixedSpan = kinds.reduce((acc, k, i) => acc + (k === "photo" ? 0 : fixedFrames[i]! - (pf[i - 1] ?? 0)), 0);
+  const counts = beats.every === "auto" ? planCounts((totalFrames0 - fixedSpan) / periodF, n, minBeats, maxBeats) : [];
+
+  /** Fotos demais: as trocas na batida passam do fim da música. */
+  const tooMany = (): EngineError => {
+    const each = beats.every === "auto" ? minBeats : beats.every;
+    const maxPhotos = Math.max(1, Math.floor((totalFrames0 - fixedSpan) / (each * periodF)));
+    return new EngineError(
+      "too_many_photos",
+      `Fotos demais para ${input.total.toFixed(2)} s trocando a cada ${each} batida(s) ` +
+        `(${(each * beats.period).toFixed(2)} s por foto): cabem ${maxPhotos}.`,
+      { photoCount: n, maxPhotos, total: input.total },
+    );
+  };
+
+  const photoFrames: number[] = [];
+  const beatsPerPhoto: number[] = [];
+  let b = 0;
+  let photosLeft = n;
+  for (let i = 0; i < kinds.length; i++) {
+    const pIn = pf[i - 1] ?? 0;
+    if (kinds[i] !== "photo") {
+      b += fixedFrames[i]! - pIn;
+      continue;
+    }
+    // Intervalo mínimo até a próxima troca: a passagem de saída inteira mais um quadro (e o mínimo do efeito).
+    const structural = Math.max((pf[i] ?? 0) + 1, minFrames[i]! - pIn);
+    let next: number;
+    let count: number;
+    if (i === lastPhoto) {
+      // A última foto termina junto com a música (descontando cartões e clipes finais).
+      next = totalFrames0 - tail;
+      if (next - b < structural) throw tooMany();
+      count = Math.round((next - b) / periodF);
+      if (beats.every !== "auto") {
+        // valor fixo: termina na batida, e o vídeo pode ficar mais curto que a música
+        const j = indexFrom(b);
+        const onGrid = Math.round(beatAt(j + beats.every));
+        if (onGrid + tail < totalFrames0 - 1) {
+          warnings.push(
+            `Trocando a cada ${beats.every} batidas, as fotos terminam em ${((onGrid + tail) / fps).toFixed(2)} s; ` +
+              "o vídeo foi encurtado para acabar na batida.",
+          );
+        }
+        if (onGrid + tail <= totalFrames0) {
+          next = onGrid;
+          count = beats.every;
+        }
+      } else if (next - b > maxBeats * periodF + periodF / 2) {
+        // poucas fotos: a última ficaria longa demais; o vídeo acaba na batida do máximo
+        const j = indexFrom(b);
+        next = Math.round(beatAt(j + maxBeats));
+        count = maxBeats;
+        warnings.push(
+          `Poucas fotos para o trecho: o vídeo foi encurtado para ${((next + tail) / fps).toFixed(2)} s ` +
+            `(máximo de ${input.perPhotoMax} s por foto).`,
+        );
+      }
+    } else {
+      // Quantas batidas esta foto ocupa (plano do trecho todo, ou o valor fixo).
+      count = beats.every === "auto" ? counts[n - photosLeft]! : beats.every;
+      // Próxima batida depois de `count` batidas; com 2 ou 4, prefere a que mantém o compasso.
+      let j = indexFrom(b + count * periodF - periodF / 2);
+      const align = count % 4 === 0 ? 4 : count % 2 === 0 ? 2 : 1;
+      if (align > 1) {
+        const phase = ((beats.downbeat % align) + align) % align;
+        const candidates = [j - 1, j, j + 1].filter((k) => k >= 0 && k % align === phase);
+        if (candidates.length) j = candidates.reduce((a, k) => (Math.abs(beatAt(k) - (b + count * periodF)) < Math.abs(beatAt(a) - (b + count * periodF)) ? k : a));
+      }
+      next = Math.round(beatAt(j));
+      while (next - b < structural) next = Math.round(beatAt(++j));
+      // a troca passaria do fim da música (sem deixar espaço para a última foto)
+      if (next + tail >= totalFrames0) throw tooMany();
+    }
+    if (next - b < structural) {
+      throw new EngineError(
+        "too_many_photos",
+        `Fotos demais para trocar na batida em ${input.total.toFixed(2)} s: a foto ${photoFrames.length + 1} ficaria com ` +
+          `${((next - b) / fps).toFixed(2)} s, menos que as transições em volta dela.`,
+        { photoCount: n, maxPhotos: Math.max(1, photoFrames.length), total: input.total },
+      );
+    }
+    photoFrames.push(next - b + pIn);
+    beatsPerPhoto.push(Math.max(0, count));
+    b = next;
+    photosLeft--;
+  }
+  const totalFrames = b;
+  if (totalFrames > totalFrames0 + 1) throw tooMany();
+  const avg = photoFrames.reduce((a, x) => a + x, 0) / Math.max(1, photoFrames.length);
+  return {
+    total: totalFrames / fps,
+    totalFrames,
+    photoFrames,
+    cardFrames: input.cardFrames,
+    clipFrames: input.clipFrames,
+    transitionFrames: input.transitionFrames,
+    passageFrames: pf,
+    visiblePerPhoto: (avg - input.transitionFrames) / fps,
+    warnings,
+    beatsPerPhoto,
+  };
+}
+
+/**
+ * Batidas de cada foto no modo automático: divide as batidas disponíveis em unidades
+ * de 4 (compasso), 2 (meio compasso) ou 1, espalhando as sobras de forma regular. Usa a
+ * maior unidade em que a foto mais longa não passa de 1,5 vez a mais curta.
+ */
+export function planCounts(available: number, photos: number, minBeats: number, maxBeats: number): number[] {
+  const total = Math.max(photos, Math.floor(available + 1e-6));
+  for (const unit of [4, 2, 1]) {
+    const units = Math.floor(total / unit);
+    if (units < photos) continue;
+    const base = Math.floor(units / photos);
+    const extra = units - base * photos;
+    // sobras espalhadas: a foto k ganha uma unidade a mais quando a conta "vira"
+    const counts = Array.from({ length: photos }, (_, k) =>
+      (base + (Math.floor(((k + 1) * extra) / photos) - Math.floor((k * extra) / photos))) * unit,
+    );
+    const lo = Math.min(...counts);
+    const hi = Math.max(...counts);
+    if (unit > 1 && hi > lo * 1.5) continue;
+    if (unit > 1 && lo < minBeats) continue;
+    return counts.map((c) => Math.min(maxBeats, Math.max(minBeats, c)));
+  }
+  return Array.from({ length: photos }, () => Math.max(minBeats, Math.min(maxBeats, Math.floor(total / photos))));
 }

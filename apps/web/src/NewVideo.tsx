@@ -154,6 +154,7 @@ export function NewVideo({ onCreated, onShowList }: { onCreated: () => void; onS
         fades={draft.fades}
         onFades={(fades) => setDraft((d) => ({ ...d, fades }))}
         presetAudio={presetDetail?.audio as { fadeIn?: number; fadeOut?: number } | undefined}
+        beatSync={(presetDetail?.timing as { sync?: { every?: string } | null } | undefined)?.sync}
         maxDuration={maxDuration}
         tracks={tracks}
       />

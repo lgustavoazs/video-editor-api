@@ -71,6 +71,13 @@ export function TimingSimulator({ preset }: { preset: Preset }) {
           )}
         </li>
       </ul>
+      {preset.timing?.sync && (
+        <p className="small">
+          Sincronia com a música ligada: as fotos trocam nas batidas, então o tempo de cada foto depende do andamento
+          (ex.: a 120 BPM uma batida dura 0,5 s; 4 batidas, 2 s). As contas acima valem como referência. Sem música ou sem
+          batida clara, vale a divisão igual.
+        </p>
+      )}
       <p className="muted small">
         Só fotos. Clipes de vídeo têm a duração do trecho escolhido e tiram tempo das fotos.
         {hasCards ? " Os cartões contam quando a logo do papel pedido é enviada." : ""}
