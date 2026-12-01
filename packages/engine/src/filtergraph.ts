@@ -72,27 +72,52 @@ function zoompan(segment: PhotoSegment | CardSegment, width: number, height: num
   return `zoompan=z='${zoom}':x='${x}':y='${y}':d=${frames}:s=${width}x${height}:fps=${fps}`;
 }
 
+/** Marca d'água: logo fixa num canto, só sobre os itens. */
+export interface WatermarkLayer {
+  inputIndex: number;
+  x: number;
+  y: number;
+  opacity: number;
+  /** Janelas (em segundos) em que a marca d'água aparece: ela fica fora dos cartões e dos efeitos de logo. */
+  windows: { from: number; to: number }[];
+}
+
+/**
+ * Efeito de logo sobre a foto (cartão entre itens com efeito "overlay" ou "blurred"):
+ * uma janela de tempo em que a imagem desfoca e volta nítida, com a logo por cima.
+ */
+export interface LogoEffect {
+  kind: "overlay" | "blurred";
+  /** Início e duração da janela (s). */
+  start: number;
+  length: number;
+  /** Duração da passagem que abre a janela (s): no efeito "blurred", a logo e o desfoque entram junto com ela. */
+  passage: number;
+  /** Input da logo (imagem repetida durante a janela, já no tamanho final). */
+  logoInput: number;
+  opacity: number;
+  motion: "rise" | "zoom" | "none";
+  blur: boolean;
+}
+
 export interface FiltergraphInput {
   preset: Preset;
   platform: PlatformProfile;
   segments: Segment[];
   /** Transição de cada passagem entre segmentos (segments.length - 1 itens). */
   transitions: string[];
+  /** Quadros da transição comum do preset (rampas de áudio). */
   transitionFrames: number;
+  /** Quadros de cada passagem (padrão: todas com `transitionFrames`). */
+  passageFrames?: number[];
   /** Duração final do vídeo, em segundos. */
   total: number;
   filterContext: FilterContext;
   fontsDir: string;
   layout: TextLayout;
   title?: { textFile: string };
-  watermark?: {
-    inputIndex: number;
-    x: number;
-    y: number;
-    opacity: number;
-    /** Janelas (em segundos) em que a marca d'água aparece: ela fica fora dos cartões de logo. */
-    windows: { from: number; to: number }[];
-  };
+  watermarks?: WatermarkLayer[];
+  effects?: LogoEffect[];
   /** Margens do título, quando diferem das do restante do texto (ex.: para não cobrir a marca d'água). */
   titleLayout?: TextLayout;
   audio?: {
@@ -118,6 +143,17 @@ const CARD_CAPTION_STYLE: Omit<TextStyle, "color"> = {
   boxColor: "#000000",
   boxOpacity: 0,
 };
+
+/** Início (s) de cada segmento: o anterior termina, menos a sobreposição da passagem. */
+export function segmentStarts(segments: { frames: number }[], passageFrames: number[], fps: number): number[] {
+  const starts: number[] = [];
+  let startFrame = 0;
+  segments.forEach((segment, i) => {
+    starts.push(startFrame / fps);
+    startFrame += segment.frames - (passageFrames[i] ?? 0);
+  });
+  return starts;
+}
 
 /**
  * Monta o filter_complex: um ramo por segmento (Ken Burns + filtros nas fotos),
@@ -177,25 +213,81 @@ export function buildFiltergraph(input: FiltergraphInput): Filtergraph {
     parts.push(`[${i}:v]${chain.join(",")}[v${i}]`);
   });
 
+  const passageFrames = input.passageFrames ?? segments.slice(1).map(() => input.transitionFrames);
   let videoLabel = "v0";
   if (segments.length > 1) {
-    if (input.transitionFrames === 0) {
+    if (passageFrames.every((f) => f === 0)) {
       const inputs = segments.map((_, i) => `[v${i}]`).join("");
       parts.push(`${inputs}concat=n=${segments.length}:v=1:a=0[vcat]`);
       videoLabel = "vcat";
     } else {
-      const duration = input.transitionFrames / fps;
-      // cada transição começa onde o trecho anterior termina, menos a sobreposição
+      // cada passagem começa onde o trecho anterior termina, menos a sobreposição
       let offsetFrames = 0;
       for (let i = 1; i < segments.length; i++) {
-        offsetFrames += segments[i - 1]!.frames - input.transitionFrames;
+        const frames = passageFrames[i - 1]!;
+        offsetFrames += segments[i - 1]!.frames - frames;
         const out = `x${i}`;
         parts.push(
-          `[${videoLabel}][v${i}]xfade=transition=${input.transitions[i - 1]}:duration=${n(duration, 6)}:offset=${n(offsetFrames / fps, 6)}[${out}]`,
+          frames === 0
+            ? `[${videoLabel}][v${i}]concat=n=2:v=1:a=0[${out}]`
+            : `[${videoLabel}][v${i}]xfade=transition=${input.transitions[i - 1]}:duration=${n(frames / fps, 6)}:offset=${n(offsetFrames / fps, 6)}[${out}]`,
         );
         videoLabel = out;
       }
     }
+  }
+
+  // Efeitos de logo sobre a foto: desfoque que entra e sai e a logo por cima, em janelas de tempo.
+  const effects = input.effects ?? [];
+  if (effects.length > 0) {
+    const blurred = effects.filter((e) => e.blur);
+    if (blurred.length > 0) {
+      const copies = blurred.map((_, j) => `[fxs${j}]`).join("");
+      parts.push(`[${videoLabel}]split=${blurred.length + 1}[fxbase]${copies}`);
+      let base = "fxbase";
+      const sigma = n(Math.max(4, width / 40), 2);
+      blurred.forEach((e, j) => {
+        const end = e.start + e.length;
+        // overlay: o desfoque cresce até o meio da passagem e some até o fim;
+        // blurred: entra junto com a passagem e some na segunda metade da janela.
+        const fadeIn = e.kind === "overlay" ? e.length / 2 : Math.min(e.passage, e.length / 3);
+        const fadeOut = e.length / 2;
+        parts.push(
+          `[fxs${j}]trim=start=${n(e.start, 6)}:end=${n(end, 6)},gblur=sigma=${sigma},format=yuva420p,` +
+            `fade=t=in:st=${n(e.start, 6)}:d=${n(Math.max(fadeIn, 1 / fps), 6)}:alpha=1,` +
+            `fade=t=out:st=${n(end - fadeOut, 6)}:d=${n(fadeOut, 6)}:alpha=1[fxb${j}]`,
+        );
+        const out = `fxo${j}`;
+        parts.push(`[${base}][fxb${j}]overlay=eof_action=pass:format=auto[${out}]`);
+        base = out;
+      });
+      videoLabel = base;
+    }
+    effects.forEach((e, j) => {
+      const end = e.start + e.length;
+      const progress = `clip((t-${n(e.start, 4)})/${n(e.length, 4)},0,1)`;
+      const fadeIn = e.kind === "overlay" ? 0.3 * e.length : Math.min(e.passage, e.length / 3);
+      const fadeOut = e.kind === "overlay" ? 0.3 * e.length : 0.4 * e.length;
+      const chain = [
+        `setpts=PTS+${n(e.start, 6)}/TB`,
+        "format=rgba",
+        ...(e.opacity < 1 ? [`colorchannelmixer=aa=${n(e.opacity, 3)}`] : []),
+        // aproximar: a logo cresce 20% ao longo da janela
+        ...(e.motion === "zoom" ? [`scale=w=${quote(`trunc(iw*(0.9+0.2*${progress})/2)*2`)}:h=-2:eval=frame`] : []),
+        `fade=t=in:st=${n(e.start, 6)}:d=${n(Math.max(fadeIn, 1 / fps), 6)}:alpha=1`,
+        `fade=t=out:st=${n(end - fadeOut, 6)}:d=${n(fadeOut, 6)}:alpha=1`,
+      ];
+      parts.push(`[${e.logoInput}:v]${chain.join(",")}[fxl${j}]`);
+      // subir: a logo sobe 4% da altura do quadro ao longo da janela
+      const y = e.motion === "rise" ? `(H-h)/2+${n(0.04 * height, 1)}-${n(0.08 * height, 1)}*${progress}` : "(H-h)/2";
+      const out = `fxv${j}`;
+      parts.push(
+        `[${videoLabel}][fxl${j}]overlay=x=(W-w)/2:y=${quote(y)}:enable=${quote(`between(t,${n(e.start, 4)},${n(end, 4)})`)}:eof_action=pass:format=auto[${out}]`,
+      );
+      videoLabel = out;
+    });
+    parts.push(`[${videoLabel}]format=yuv420p[fxout]`);
+    videoLabel = "fxout";
   }
 
   // Acabamento sobre o vídeo já montado.
@@ -224,26 +316,27 @@ export function buildFiltergraph(input: FiltergraphInput): Filtergraph {
     parts.push(`[${videoLabel}]${finish.join(",")}[vfin]`);
     videoLabel = "vfin";
   }
-  if (input.watermark) {
-    const w = input.watermark;
+  (input.watermarks ?? []).forEach((w, j) => {
+    if (w.windows.length === 0) return;
     const logo = `format=rgba${w.opacity < 1 ? `,colorchannelmixer=aa=${n(w.opacity, 3)}` : ""}`;
-    parts.push(`[${w.inputIndex}:v]${logo}[wm]`);
+    parts.push(`[${w.inputIndex}:v]${logo}[wm${j}]`);
+    const out = `vwm${j}`;
     parts.push(
-      `[${videoLabel}][wm]overlay=x=${Math.round(w.x)}:y=${Math.round(w.y)}:enable=${quote(w.windows.map((x) => `between(t,${n(x.from)},${n(x.to)})`).join("+"))}:format=auto,format=yuv420p[vwm]`,
+      `[${videoLabel}][wm${j}]overlay=x=${Math.round(w.x)}:y=${Math.round(w.y)}:enable=${quote(w.windows.map((x) => `between(t,${n(x.from)},${n(x.to)})`).join("+"))}:format=auto,format=yuv420p[${out}]`,
     );
-    videoLabel = "vwm";
-  }
+    videoLabel = out;
+  });
 
   // Início de cada segmento na linha do tempo (s): o anterior termina, menos a sobreposição.
-  const starts: number[] = [];
-  let startFrame = 0;
-  for (const segment of segments) {
-    starts.push(startFrame / fps);
-    startFrame += segment.frames - input.transitionFrames;
-  }
+  const starts = segmentStarts(segments, passageFrames, fps);
   const transitionSeconds = input.transitionFrames / fps;
   const clipAudio = segments.flatMap((s, i) =>
-    s.kind === "clip" && s.audio ? [{ index: i, volume: s.audio.volume, start: starts[i]!, length: s.frames / fps }] : [],
+    s.kind === "clip" && s.audio
+      ? [{
+          index: i, volume: s.audio.volume, start: starts[i]!, length: s.frames / fps,
+          fadeIn: (passageFrames[i - 1] ?? 0) / fps, fadeOut: (passageFrames[i] ?? 0) / fps,
+        }]
+      : [],
   );
 
   let audioLabel: string | undefined;
@@ -300,8 +393,8 @@ export function buildFiltergraph(input: FiltergraphInput): Filtergraph {
     for (const c of clipAudio) {
       const last = c.index === segments.length - 1;
       // entra e sai junto com a transição de vídeo; sem transição, um fade curto evita estalo
-      const fadeIn = c.index === 0 ? 0.02 : Math.max(0.02, transitionSeconds);
-      const fadeOut = last ? 0.02 : Math.max(0.02, transitionSeconds);
+      const fadeIn = c.index === 0 ? 0.02 : Math.max(0.02, c.fadeIn);
+      const fadeOut = last ? 0.02 : Math.max(0.02, c.fadeOut);
       const delay = Math.round(c.start * 1000);
       const chain = [
         `atrim=end=${n(c.length, 6)}`,

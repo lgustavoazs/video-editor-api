@@ -274,3 +274,49 @@ describe("editor de estilos (Fase 3B)", () => {
     assert.equal(missing.statusCode, 422);
   });
 });
+
+describe("Fase 3D: demonstrações e texto dos cartões", () => {
+  test("demonstração de transição e de efeito: MP4 gerado e guardado; nome desconhecido: 404", async () => {
+    for (const name of ["circleopen", "efeito-overlay"]) {
+      const res = await api.app.inject({ method: "GET", url: `/v1/presets/demos/${name}.mp4`, headers: { cookie } });
+      assert.equal(res.statusCode, 200, res.body);
+      assert.equal(res.headers["content-type"], "video/mp4");
+      assert.ok(res.rawPayload.length > 2000);
+    }
+    const again = await api.app.inject({ method: "GET", url: "/v1/presets/demos/circleopen", headers: { cookie } });
+    assert.equal(again.statusCode, 200);
+    const unknown = await api.app.inject({ method: "GET", url: "/v1/presets/demos/nao-existe", headers: { cookie } });
+    assert.equal(unknown.statusCode, 404);
+    const anonymous = await api.app.inject({ method: "GET", url: "/v1/presets/demos/fade" });
+    assert.equal(anonymous.statusCode, 401);
+  });
+
+  test("texto dos cartões por vídeo: aceito no pedido; texto longo demais: 400", async () => {
+    const send = async (cardCaptions: unknown) => {
+      const form = new FormData();
+      form.append(
+        "options",
+        JSON.stringify({
+          preset: { extends: "limpo", id: "t3d", version: 1, name: "T", branding: { outro: { role: "brand", caption: "Apoio" } } },
+          items: [{ file: "f" }],
+          logos: [{ role: "brand", file: "l" }],
+          timing: { total: 4 },
+          cardCaptions,
+        }),
+      );
+      form.append("f", new Blob([await readFile(assets.photos[0]!)]), "f.jpg");
+      form.append("l", new Blob([await readFile(assets.photos[1]!)]), "l.jpg");
+      const r = new Response(form);
+      return api.app.inject({
+        method: "POST",
+        url: "/v1/previews",
+        payload: Buffer.from(await r.arrayBuffer()),
+        headers: { "content-type": r.headers.get("content-type")!, cookie },
+      });
+    };
+    const ok = await send({ outro: "Patrocínio" });
+    assert.equal(ok.statusCode, 202, ok.body);
+    const long = await send({ outro: "x".repeat(61) });
+    assert.equal(long.statusCode, 400, long.body);
+  });
+});

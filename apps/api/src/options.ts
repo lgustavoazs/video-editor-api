@@ -87,6 +87,17 @@ export const optionsSchema = {
       },
     },
     title: { type: "string", maxLength: 500 },
+    cardCaptions: {
+      type: "object",
+      description:
+        'Troca o texto dos cartões de logo neste vídeo (ex.: { "outro": "Patrocínio" }). Vazio ("") tira o texto. Sem o campo, vale o texto do preset.',
+      additionalProperties: false,
+      properties: {
+        intro: { type: "string", maxLength: 60 },
+        outro: { type: "string", maxLength: 60 },
+        between: { type: "string", maxLength: 60 },
+      },
+    },
     overrides: {
       type: "object",
       additionalProperties: false,
@@ -173,6 +184,7 @@ export interface VideoOptions {
   timing?: { mode?: "audio" | "fixed"; total?: number };
   logos?: { role: "brand" | "partner"; file: string }[];
   title?: string;
+  cardCaptions?: { intro?: string; outro?: string; between?: string };
   overrides?: {
     transition?: { type?: string; types?: string[]; order?: "cycle" | "random"; seed?: number; duration?: number };
     audio?: { volume?: number; fadeIn?: number; fadeOut?: number; clipDucking?: number };

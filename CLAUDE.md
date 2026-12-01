@@ -22,6 +22,7 @@ Site/API que recebe N fotos (+ áudio opcional, com trecho escolhido) e devolve 
   - `clip.ts`: trecho, rotação, HDR para SDR e ramo de vídeo dos clipes (enquadramento feito no FFmpeg).
   - `filters.ts`, `text.ts`, `filtergraph.ts`: tradução do preset para o filter_complex.
   - `render.ts`: `planRender` (valida, sonda e calcula a linha do tempo, sem renderizar) e `renderVideo` (executa o FFmpeg, com progresso via `-progress pipe:1`). `cli/`: ferramenta de amostras e arquivos de teste.
+  - `demos.ts`: vídeos de demonstração do editor (as 58 transições e os 3 efeitos do cartão entre itens), com imagens geradas na hora; na API, `demos.ts` guarda no volume (`DATA_DIR/demos/v1`) e gera tudo ao iniciar.
 - `apps/api/src`:
   - `app.ts`: rotas Fastify (`/v1/videos`, `/v1/previews`, `/v1/presets`, `/v1/platforms`, `/v1/audio`, `/v1/admin/*`) e o `submit` (valida, planeja, enfileira).
   - `upload.ts` + `sniff.ts`: multipart gravado direto no disco; tipo pelo conteúdo (assinatura), limites por tipo; HEIC recusado com 415.
@@ -48,7 +49,9 @@ Site/API que recebe N fotos (+ áudio opcional, com trecho escolhido) e devolve 
 - Entrada: lista de **itens** (`photo` ou `clip`), logos por papel (`brand`, `partner`), título e áudio.
 - Clipes: duração própria (o trecho pedido, nunca esticado); as fotos dividem o resto. Sem fotos, o vídeo dura a soma dos clipes. Som original mudo por padrão; com `keepAudio` entra na mixagem e a música abaixa (`audio.clipDucking`). HDR (PQ/HLG) é convertido com zscale + tonemap mobius. Limites: 10 clipes, trecho mínimo de 1 s, até 4K.
 - O preset define **como** a logo aparece; a requisição envia **qual**. Papel pedido e não enviado: o espaço é ignorado, com aviso.
-- Linha do tempo: cartão de abertura, itens (com cartões intercalados) e cartão de encerramento. Cartões e clipes têm duração fixa; as fotos dividem o resto. Passagens que tocam um cartão são sempre `fade`.
+- Linha do tempo (`planTimeline` em `render.ts`): cartão de abertura, itens (com cartões ou efeitos de logo a cada N itens) e cartão de encerramento. Cartões e clipes têm duração fixa; as fotos dividem o resto. Cada passagem tem a sua duração (`passageFrames`): as que tocam um cartão usam a transição própria do cartão (`transitionIn`/`transitionOut`) ou fade com a duração do estilo; o efeito `overlay` é uma passagem longa (fade) com desfoque e logo; o efeito `blurred` usa a passagem comum e exige que o item seguinte dure a janela mais a passagem de saída. `computeTiming` recebe a forma da linha do tempo (`timeline`); sem ela, mantém a regra antiga (passagens iguais).
+- Efeitos de logo (`filtergraph.ts`): aplicados sobre o vídeo já montado, em janelas de tempo: cópia desfocada (gblur) com alfa que entra e sai, e a logo (imagem repetida só durante a janela, `setpts` para a posição) com alfa, subida ou aproximação. As marcas d'água ficam fora dessas janelas.
+- Cartão entre itens com `role: "alternate"`: marca, parceiro, marca…; com uma logo só no pedido, usa a que veio.
 - Tudo é quantizado em quadros; a duração final é exata.
 - Fotos demais para a duração: erro `too_many_photos` informando o máximo. Nunca descartar fotos em silêncio.
 - Enquadramento `auto`: usa `contain` (fundo desfocado) quando o corte removeria mais que `autoThreshold` da foto; um `focus` informado força o corte.
@@ -68,8 +71,8 @@ Site/API que recebe N fotos (+ áudio opcional, com trecho escolhido) e devolve 
 3A. Site: concluída (login, criar vídeo, progresso, Meus vídeos; celular).
 3A.1. Ajustes do site: concluída: perfil Instagram feed (4:5); estilos Cinema, Dinâmico, Retrô quente e Preto e branco; quadro + e soltar arquivos na posição; área exibida com zoom em fotos e clipes; início e fim da música.
 3B. Editor visual de estilos: concluída: aba Estilos; controles pelo schema; prévia aproximada; amostra real por `/v1/previews` (liberada para a sessão do site); validação no servidor; exporta JSON (herda do Limpo). O editor não grava no servidor: o dono manda o JSON e ele entra em `presets/` por PR.
-3C. Editor mais claro (esta): explicação e simulador do tempo; mensagens de erro com nome do campo, conta e solução (`presetErrors.ts`, `details.fields`), junto do campo no editor; filtros explicados no schema e "Ver original"; ↺ por campo e desfazer por grupo.
-3D. Logos e cartões (próxima, escopo combinado): cartão entre itens com efeitos ("Cartão", "Logo sobre a passagem", "Logo sobre fundo desfocado"), papel "alternar", duração a partir de 0,6 s nos efeitos novos; duas marcas d'água; logo secundária nos cartões; legenda do cartão trocável por vídeo; transição de entrada e de saída próprias em cada cartão; vídeo de cada transição no seletor. "Logo sobre a passagem" conta como transição longa.
+3C. Editor mais claro: concluída: explicação e simulador do tempo; mensagens de erro com nome do campo, conta e solução (`presetErrors.ts`, `details.fields`), junto do campo no editor; filtros explicados no schema e "Ver original"; ↺ por campo e desfazer por grupo.
+3D. Logos e cartões (esta): cartão entre itens com efeitos ("Cartão", "Logo sobre a passagem", "Logo sobre fundo desfocado"), papel "alternar", duração a partir de 0,6 s nos efeitos novos; duas marcas d'água; logo secundária nos cartões; legenda do cartão trocável por vídeo; transição de entrada e de saída próprias em cada cartão; vídeo de cada transição no seletor. "Logo sobre a passagem" conta como transição longa.
 3E. Ritmo da música (depois da 3D): batidas detectadas no trecho, troca a cada 1, 2 ou 4 batidas, volta à divisão igual sem batida clara; precisa de músicas reais do dono.
 ★ Presets por nicho (ficou para o final, por decisão do dono): ficha, amostras e aprovação, já com o editor visual.
 V1.2 (ideia registrada): modelos de composição em camadas; olho de peixe, dupla exposição, restauração.
@@ -86,6 +89,8 @@ V1.2 (ideia registrada): modelos de composição em camadas; olho de peixe, dupl
 - Arquivos de música no repositório servem para poucas faixas; se a biblioteca crescer, mover para o volume com upload pela administração.
 - `heic-to` (conversão de HEIC no navegador) é LGPL-3.0; para uso comercial, manter como arquivo separado e citar a licença (ou trocar a solução).
 - O preset Limpo não tem título, legenda nem logos (o site avisa); os outros quatro têm.
+- O schema usa anotações próprias para o editor: `x-onlyWhen` (campo só aparece para certos valores de outro campo), `x-preview` (seletor com vídeo de demonstração) e `x-labels` (rótulo de um valor). O Ajv roda sem modo estrito e as ignora.
+- Ao mudar o visual das demonstrações, suba `DEMOS_VERSION` em `apps/api/src/demos.ts` para gerar de novo.
 - Títulos e descrições do schema aparecem direto no editor: mantê-los em português e sem termos internos.
 - Os estilos genéricos (versão 1) foram aprovados pelo dono pelas amostras em 2026-11-27; ajustes finos podem vir com o editor (3B).
 - O servidor registra os arquivos do site ao iniciar: depois de recompilar o site, reinicie a API (em produção o deploy já faz isso).

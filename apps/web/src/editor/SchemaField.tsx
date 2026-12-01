@@ -10,6 +10,30 @@ export function FieldError({ path }: { path: string }) {
   return message ? <span className="field-error small">{message}</span> : null;
 }
 
+/** Vídeo curto (em loop) de uma transição ou de um efeito, gerado pelo servidor. */
+export function DemoVideo({ name, caption }: { name: string; caption?: string }) {
+  return (
+    <figure className="demo">
+      <video key={name} src={`/v1/presets/demos/${encodeURIComponent(name)}`} autoPlay loop muted playsInline width={90} height={160} />
+      {caption && <figcaption className="muted small">{caption}</figcaption>}
+    </figure>
+  );
+}
+
+/** Nome da demonstração de um valor de seletor marcado com "x-preview" no schema. */
+export function demoName(node: Json, value: string): string | undefined {
+  if (node?.["x-preview"] === "transition") return value;
+  if (node?.["x-preview"] === "effect") return `efeito-${value}`;
+  return undefined;
+}
+
+/** O campo vale para o estado atual do bloco? ("x-onlyWhen" no schema: { campo: [valores] }) */
+export function applies(child: Json, siblings: Json, parent: Json): boolean {
+  const rule = child?.["x-onlyWhen"] as Record<string, string[]> | undefined;
+  if (!rule) return true;
+  return Object.entries(rule).every(([key, values]) => values.includes(siblings?.[key] ?? parent?.properties?.[key]?.default));
+}
+
 /** Botão ↺: volta o campo ao valor de quando o estilo foi aberto. */
 export function ResetButton(props: { show: boolean; initial: Json; onReset: () => void; what?: string }) {
   if (!props.show) return null;
@@ -68,7 +92,9 @@ export function SchemaField({ node, value, onChange, name, path, initial, hasIni
   if (kind === "object") {
     const nullable = isNullable(node);
     const on = current !== null && current !== undefined;
-    const children = Object.entries<Json>(node.properties ?? {}).filter(([k, child]) => !skip.includes(k) && child.const === undefined);
+    const children = Object.entries<Json>(node.properties ?? {}).filter(
+      ([k, child]) => !skip.includes(k) && child.const === undefined && applies(child, current, node),
+    );
     const childHasInitial = hasInitial && initial !== null && initial !== undefined;
     const body = on && (
       <div className={flat ? "fields" : "fields nested"}>
@@ -158,8 +184,9 @@ export function SchemaField({ node, value, onChange, name, path, initial, hasIni
   }
 
   if (kind === "enum") {
+    const demo = demoName(node, current);
     return (
-      <div className={error ? "field has-error" : "field"}>
+      <div className={`${error ? "field has-error" : "field"}${demo ? " with-demo" : ""}`}>
         <span className="field-label">
           {title}
           {resetButton}
@@ -167,10 +194,11 @@ export function SchemaField({ node, value, onChange, name, path, initial, hasIni
         <select value={current ?? ""} aria-label={title} onChange={(e) => onChange(e.target.value)}>
           {(node.enum as string[]).map((opt) => (
             <option key={opt} value={opt}>
-              {label(opt)}
+              {node["x-labels"]?.[opt] ?? label(opt)}
             </option>
           ))}
         </select>
+        {demo && <DemoVideo name={demo} />}
         {hint && <span className="muted small">{hint}</span>}
         {err}
       </div>

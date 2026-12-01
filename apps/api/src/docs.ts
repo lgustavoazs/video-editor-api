@@ -239,6 +239,18 @@ export function openApiDocument(version: string) {
           responses: { "200": { description: "Lista de nomes de arquivo" }, ...errors(401) },
         },
       },
+      "/v1/presets/demos/{name}": {
+        get: {
+          tags: ["Catálogo"],
+          summary: "Vídeo curto de demonstração de uma transição ou de um efeito de logo",
+          description:
+            "`name` é o nome de uma transição (ex.: `circleopen`) ou `efeito-card`, `efeito-overlay`, `efeito-blurred` (efeitos do cartão entre itens). " +
+            "Imagens geradas pelo servidor, 216×384, sem som. Usado pelo editor de estilos.",
+          security: [{ apiKey: [] }],
+          parameters: [{ name: "name", in: "path", required: true, schema: { type: "string" } }],
+          responses: { "200": { description: "MP4", content: { "video/mp4": {} } }, ...errors(401, 404) },
+        },
+      },
       "/v1/presets/validate": {
         post: {
           tags: ["Catálogo"],

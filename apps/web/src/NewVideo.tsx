@@ -110,7 +110,7 @@ export function NewVideo({ onCreated, onShowList }: { onCreated: () => void; onS
         <div className="row wrap">
           <label className="grow">
             Estilo
-            <select value={draft.preset} onChange={(e) => setDraft({ ...draft, preset: e.target.value })}>
+            <select value={draft.preset} onChange={(e) => setDraft({ ...draft, preset: e.target.value, cardCaptions: undefined })}>
               {presets.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
@@ -158,7 +158,13 @@ export function NewVideo({ onCreated, onShowList }: { onCreated: () => void; onS
         tracks={tracks}
       />
 
-      <LogosPanel logos={draft.logos} onChange={(logos) => setDraft((d) => ({ ...d, logos }))} branding={presetDetail?.branding} />
+      <LogosPanel
+        logos={draft.logos}
+        onChange={(logos) => setDraft((d) => ({ ...d, logos }))}
+        branding={presetDetail?.branding}
+        captions={draft.cardCaptions ?? {}}
+        onCaptions={(cardCaptions) => setDraft((d) => ({ ...d, cardCaptions }))}
+      />
 
       <section className="card submit">
         {errors.length > 0 && (

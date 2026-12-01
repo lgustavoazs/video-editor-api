@@ -85,7 +85,7 @@ test("filtergraph completo: fotos, cartão, transições, acabamento e áudio em
     fontsDir: "/fonts",
     layout,
     title: { textFile: "/tmp/titulo.txt" },
-    watermark: { inputIndex: 4, x: 800, y: 300, opacity: 0.8, windows: [{ from: 1.75, to: 7.9 }] },
+    watermarks: [{ inputIndex: 4, x: 800, y: 300, opacity: 0.8, windows: [{ from: 1.75, to: 7.9 }] }],
     audio: { inputIndex: 5, start: 32, segmentLength: 4, loop: true },
   });
 
@@ -101,12 +101,12 @@ test("filtergraph completo: fotos, cartão, transições, acabamento e áudio em
   // legenda da foto, texto do cartão e título
   assert.equal((g.graph.match(/drawtext=/g) ?? []).length, 3);
   assert.equal((g.graph.match(/drawbox=/g) ?? []).length, 2);
-  assert.match(g.graph, /\[4:v\]format=rgba,colorchannelmixer=aa=0\.8\[wm\]/);
+  assert.match(g.graph, /\[4:v\]format=rgba,colorchannelmixer=aa=0\.8\[wm0\]/);
   assert.match(g.graph, /overlay=x=800:y=300:enable='between\(t,1\.75,7\.9\)'/);
   // áudio: corta o trecho, repete e corta na duração do vídeo
   assert.match(g.graph, /\[5:a\]atrim=start=32:end=36,asetpts=PTS-STARTPTS,aresample=48000,aloop=loop=-1:size=192000/);
   assert.match(g.graph, /volume=0\.8/);
-  assert.equal(g.videoLabel, "vwm");
+  assert.equal(g.videoLabel, "vwm0");
   assert.equal(g.audioLabel, "aout");
 });
 

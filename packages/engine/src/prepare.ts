@@ -174,18 +174,40 @@ export async function prepareCard(
   background: string,
   logoWidthFraction: number,
   hasCaption: boolean,
+  /** Logo menor abaixo da principal (o texto do cartão fica entre as duas). */
+  secondary?: { file: string; widthFraction: number },
 ): Promise<{ captionY: number }> {
   let logo = await logoBuffer(logoFile, Math.round(frameW * logoWidthFraction));
-  const maxHeight = Math.round(frameH * 0.5);
+  const maxHeight = Math.round(frameH * (secondary ? 0.4 : 0.5));
   if (logo.height > maxHeight) {
     logo = await logoBuffer(logoFile, Math.max(8, Math.round((logo.width * maxHeight) / logo.height)));
   }
-  const left = Math.round((frameW - logo.width) / 2);
-  // com texto, a logo sobe um pouco para o conjunto ficar centrado
-  const top = Math.round((frameH - logo.height) / 2 - (hasCaption ? frameH * 0.03 : 0));
+  let small: Awaited<ReturnType<typeof logoBuffer>> | undefined;
+  if (secondary) {
+    small = await logoBuffer(secondary.file, Math.round(frameW * secondary.widthFraction));
+    const maxSmall = Math.round(frameH * 0.15);
+    if (small.height > maxSmall) {
+      small = await logoBuffer(secondary.file, Math.max(8, Math.round((small.width * maxSmall) / small.height)));
+    }
+  }
+  // Conjunto vertical: logo, (texto), (miniatura), centrado no quadro.
+  const gap = Math.round(frameH * 0.03);
+  const captionBlock = hasCaption ? Math.round(frameH * 0.03) + gap : 0;
+  const smallBlock = small ? small.height + gap : 0;
+  const blockHeight = logo.height + captionBlock + smallBlock;
+  const top = Math.round((frameH - blockHeight) / 2);
+  const captionY = top + logo.height + gap;
+  const composites = [{ input: logo.data, left: Math.round((frameW - logo.width) / 2), top }];
+  if (small) {
+    composites.push({
+      input: small.data,
+      left: Math.round((frameW - small.width) / 2),
+      top: top + logo.height + gap + captionBlock,
+    });
+  }
   await sharp({ create: { width: frameW, height: frameH, channels: 3, background: hexToRgb(background) } })
-    .composite([{ input: logo.data, left, top }])
+    .composite(composites)
     .jpeg({ quality: 95, chromaSubsampling: "4:4:4" })
     .toFile(output);
-  return { captionY: top + logo.height + Math.round(frameH * 0.03) };
+  return { captionY };
 }

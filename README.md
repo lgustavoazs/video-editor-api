@@ -2,7 +2,7 @@
 
 Site/API que aplica efeitos em fotos (sem IA, com presets JSON fixos) e gera vídeos curtos com áudio para Instagram, Facebook, TikTok e YouTube Shorts.
 
-**Estado atual: Fase 3C (editor de estilos mais claro).** O motor renderiza fotos e clipes com todos os efeitos do catálogo, logos, texto e trecho de áudio. A API recebe os arquivos, enfileira, avisa por webhook e devolve o vídeo, com documentação em `/docs`. O site, em `/app`, cria vídeos pelo navegador (computador ou celular). Na aba Estilos, um editor visual cria e ajusta presets, com prévia rápida, amostra real, explicações em cada controle e simulador de duração.
+**Estado atual: Fase 3D (logos e cartões).** O motor renderiza fotos e clipes com todos os efeitos do catálogo, logos, texto e trecho de áudio. A API recebe os arquivos, enfileira, avisa por webhook e devolve o vídeo, com documentação em `/docs`. O site, em `/app`, cria vídeos pelo navegador (computador ou celular). Na aba Estilos, um editor visual cria e ajusta presets, com prévia rápida, amostra real, explicações em cada controle e simulador de duração.
 
 ## Estrutura
 
@@ -97,7 +97,18 @@ Os presets por nicho virão depois, criados com a ficha de nicho.
 | `audio` | Fades, volume e volume da música durante clipes com som (`clipDucking`) |
 | `letterbox` | Barras de cinema |
 | `text` | Estilo do título e das legendas |
-| `branding` | Onde cada logo aparece: `watermark`, `intro`, `outro`, `between` |
+| `branding` | Onde cada logo aparece: `watermark` e `watermark2` (uma em cada canto), `intro`, `outro`, `between` |
+
+Logos (`branding`):
+
+- **Marcas d'água:** `watermark` e `watermark2`, cada uma com a sua logo, canto, tamanho e opacidade. Não aparecem sobre os cartões nem durante os efeitos de logo.
+- **Cartões de abertura e encerramento:** logo, cor de fundo, texto (`caption`) e, opcionalmente, a outra logo em miniatura abaixo (`secondary`); o texto fica entre as duas. A abertura pode ter transição de saída própria (`transitionOut`) e o encerramento, de entrada (`transitionIn`), com qualquer uma das 58 transições. Sem elas: fade com a duração das transições do estilo.
+- **Entre itens** (`between`, a cada `every` itens), com `role` `brand`, `partner` ou `alternate` (marca, parceiro, marca…) e três efeitos:
+  - `card`: cartão com fundo de cor, com transições de entrada e saída próprias;
+  - `overlay`: **logo sobre a passagem**, sem fundo: as duas fotos se misturam com desfoque e a logo por cima, em movimento (`rise`, `zoom` ou `none`); a passagem dura `duration` (a partir de 0,6 s);
+  - `blurred`: **logo sobre fundo desfocado**: a foto seguinte entra desfocada com a logo por cima e fica nítida no fim da janela (`duration`).
+- Um cartão precisa durar a transição de entrada mais a de saída, mais 0,3 s com a logo parada; a mensagem de erro mostra a conta.
+- O texto dos cartões pode ser trocado em cada vídeo com `cardCaptions` (`{"outro": "Patrocínio"}`; `""` tira o texto).
 
 Exemplos completos em `packages/engine/test/fixtures/`.
 
@@ -112,7 +123,7 @@ Tela **Novo vídeo**:
 - Tocar num item: **área exibida** da foto ou do clipe (tocar para centralizar a moldura e **aproximar** de 100% a 400%); no clipe, também início e fim assistindo e o som original. Legenda por item.
 - Música: arquivo próprio ou da biblioteca, com o **trecho escolhido na forma de onda** (arrastar a faixa laranja; ouvir antes) e o **início e o fim** da música: padrão do estilo, corte seco ou suave (0,5 a 3 s).
 - Plataformas: Reels do Instagram e do Facebook, TikTok e Shorts em 1080×1920; feed do Instagram e do Facebook em 1080×1350 (4:5).
-- Logos de marca e parceiro; a tela avisa se o estilo escolhido não usa a logo, a legenda ou o título.
+- Logos de marca e parceiro; a tela avisa se o estilo escolhido não usa a logo, a legenda ou o título. **Textos dos cartões** (ex.: "Apoio", "Patrocínio") podem ser trocados só para aquele vídeo.
 - Envio com progresso, acompanhamento da geração, player e download.
 - Fotos HEIC do iPhone: no próprio iPhone o Safari já entrega JPEG; HEIC arrastado no computador é convertido no navegador (a biblioteca de conversão, LGPL, só é baixada quando aparece um HEIC).
 
@@ -127,6 +138,7 @@ Tela **Estilos** (editor de presets, só no computador):
 - Cada filtro e ajuste tem uma explicação com exemplo de uso. Na prévia, **Segure para ver o original** mostra as fotos sem filtros, para comparar.
 - **↺** ao lado de um campo alterado volta ao valor de quando o estilo foi aberto (duplo clique no slider faz o mesmo); cada grupo tem **Desfazer as alterações deste grupo**.
 - **Ritmo**: o estilo não define a duração do vídeo; ela vem do trecho da música (ou da duração informada, sem música). O estilo define quanto tempo cada foto pode ficar na tela. O **simulador de duração** mostra, com a regra do motor, a faixa de duração para N fotos e o que acontece num trecho de X segundos.
+- **Transições e efeitos com demonstração:** ao escolher uma transição (na lista ou nos cartões) ou um efeito do cartão entre itens, um vídeo curto em loop mostra como ela fica. Os campos que não valem para o efeito escolhido ficam escondidos.
 - O estilo é conferido no servidor a cada mudança; um problema aparece junto do campo, com o nome do campo, a conta e como resolver. **Exportar** baixa o JSON, que herda do Limpo e traz só o que mudou. O editor não grava no servidor: para o estilo aparecer no site, o arquivo entra em `presets/` por pull request.
 
 Desenvolvimento: `npm run api` (porta 3000) e, em outro terminal, `npm run dev -w @video-editor/web` (o Vite repassa `/v1` para a API).
@@ -162,10 +174,11 @@ DATA_DIR=./data ADMIN_KEY=uma-chave-longa-qualquer npm run api   # porta 3000
 | `GET /v1/previews/:id`, `/v1/previews/:id/download` | Estado e vídeo da pré-visualização |
 | `GET /v1/presets/luts` | Arquivos LUT disponíveis |
 | `POST /v1/presets/validate` | Confere um preset inteiro (com `extends`) e devolve o resolvido ou o motivo |
+| `GET /v1/presets/demos/:name` | Vídeo curto de demonstração de uma transição (`circleopen`...) ou de um efeito (`efeito-card`, `efeito-overlay`, `efeito-blurred`) |
 | `POST /v1/admin/keys` `{"name": "..."}` | Cria uma chave de cliente e o segredo do webhook (mostrados uma única vez) |
 | `POST /v1/admin/keys/:id/webhook-secret` | Gera ou troca o segredo do webhook de uma chave |
 | `GET /v1/admin/keys`, `DELETE /v1/admin/keys/:id` | Lista e revoga chaves |
-| `GET /v1/admin/info` | FFmpeg, filtros, CPUs, memória, disco, fila |
+| `GET /v1/admin/info` | FFmpeg, filtros, CPUs, memória, disco, fila, demonstrações geradas |
 | `GET /v1/admin/selftest?photos=8&clips=2&duration=20` | Gera um vídeo com os arquivos de teste, sem upload |
 | `GET /v1/admin/jobs/:id`, `/v1/admin/jobs/:id/download` | Qualquer pedido, com as medições do render |
 

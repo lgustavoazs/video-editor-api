@@ -966,3 +966,34 @@ video.sample-video {
 .fields > .field.has-error .range-row {
   max-width: 420px;
 }
+
+/* ---- Fase 3D: demonstrações de transição e efeito ---- */
+.demo {
+  margin: 6px 0 2px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.demo video {
+  width: 90px;
+  height: 160px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: #000;
+  object-fit: cover;
+}
+.chip .chip-name {
+  color: var(--text);
+  min-width: 0;
+  padding: 0 2px;
+}
+.chip.showing {
+  border-color: var(--accent);
+}
+.card-layer .logo-placeholder + .logo-placeholder,
+.card-layer img + .logo-placeholder {
+  margin-top: 4px;
+}
+.effect-logo {
+  pointer-events: none;
+}

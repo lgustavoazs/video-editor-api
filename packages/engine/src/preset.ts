@@ -42,6 +42,12 @@ export interface TitleStyle extends TextStyle {
   fade: number;
 }
 
+/** Transição própria de um cartão (entrada ou saída). */
+export interface CardTransition {
+  type: TransitionName;
+  duration: number;
+}
+
 export interface CardConfig {
   role: LogoRole;
   duration: number;
@@ -49,6 +55,25 @@ export interface CardConfig {
   width: number;
   caption?: string;
   captionColor: string;
+  /** Logo menor abaixo da principal (abertura e encerramento). */
+  secondary?: { role: LogoRole; width: number } | null;
+  /** Transição ao entrar no cartão (null: fade com a duração do estilo). */
+  transitionIn?: CardTransition | null;
+  /** Transição ao sair do cartão (null: fade com a duração do estilo). */
+  transitionOut?: CardTransition | null;
+}
+
+/** Efeito do cartão entre itens. */
+export type BetweenEffect = "card" | "overlay" | "blurred";
+
+export interface BetweenConfig extends Omit<CardConfig, "role" | "secondary"> {
+  /** "alternate": marca, parceiro, marca… a cada vez. */
+  role: LogoRole | "alternate";
+  every: number;
+  effect: BetweenEffect;
+  motion: "rise" | "zoom" | "none";
+  opacity: number;
+  blur: boolean;
 }
 
 export interface WatermarkConfig {
@@ -84,9 +109,10 @@ export interface Preset {
   text: { title: TitleStyle | null; caption: TextStyle | null } | null;
   branding: {
     watermark: WatermarkConfig | null;
+    watermark2: WatermarkConfig | null;
     intro: CardConfig | null;
     outro: CardConfig | null;
-    between: (CardConfig & { every: number }) | null;
+    between: BetweenConfig | null;
   } | null;
 }
 
@@ -116,6 +142,11 @@ export function mergePreset(parent: unknown, child: unknown): unknown {
 
 /** Tempo mínimo (s) com a logo parada num cartão, entre a transição de entrada e a de saída. */
 export const CARD_HOLD = 0.3;
+
+/** Transição efetiva de um lado do cartão: a própria ou fade com a duração das transições do estilo. */
+export function cardTransitionOf(own: CardTransition | null | undefined, styleDuration: number): CardTransition {
+  return own ?? { type: "fade", duration: styleDuration };
+}
 
 /** Erro de preset com a lista de campos (o editor mostra cada mensagem junto do campo). */
 function invalid(fields: PresetFieldError[]): EngineError {
@@ -167,16 +198,52 @@ export function parsePreset(raw: unknown): Preset {
   const b = p.branding;
   if (b) {
     const t = p.transition.duration;
-    const needed = Math.round((2 * t + CARD_HOLD) * 1000) / 1000;
-    for (const [name, c] of [["intro", b.intro], ["outro", b.outro], ["between", b.between]] as const) {
-      if (c && c.duration < needed - 1e-9) {
+    const where = (name: string, side: "transitionIn" | "transitionOut", c: CardConfig | BetweenConfig) =>
+      c[side] ? `"${fieldLabel(`/branding/${name}/${side}/duration`, raw)}"` : `"${fieldLabel("/transition/duration", raw)}"`;
+    const cards = [
+      ["intro", b.intro, false, true],
+      ["outro", b.outro, true, false],
+      ["between", b.between?.effect === "card" ? b.between : null, true, true],
+    ] as const;
+    for (const [name, c, hasIn, hasOut] of cards) {
+      if (!c) continue;
+      const inDur = hasIn ? cardTransitionOf(c.transitionIn, t).duration : 0;
+      const outDur = hasOut ? cardTransitionOf(c.transitionOut, t).duration : 0;
+      const needed = Math.round((inDur + outDur + CARD_HOLD) * 1000) / 1000;
+      if (c.duration < needed - 1e-9) {
+        const parts = [
+          ...(hasIn ? [`entra com uma transição de ${s(inDur)} (${where(name, "transitionIn", c)})`] : []),
+          ...(hasOut ? [`sai com uma transição de ${s(outDur)} (${where(name, "transitionOut", c)})`] : []),
+        ];
         add(
           `/branding/${name}/duration`,
-          `está em ${s(c.duration)}, mas precisa de pelo menos ${s(needed)}. O cartão entra com uma transição de ${s(t)} ` +
-            `e sai com outra de ${s(t)}, definidas em "${fieldLabel("/transition/duration", raw)}"; além disso, a logo fica parada por ${s(CARD_HOLD)}. ` +
+          `está em ${s(c.duration)}, mas precisa de pelo menos ${s(needed)}. O cartão ${parts.join(" e ")}; ` +
+            `além disso, a logo fica parada por ${s(CARD_HOLD)}. ` +
             `Aumente a duração do cartão para ${s(needed)} ou mais, ou diminua a duração das transições.`,
         );
       }
+    }
+    for (const name of ["intro", "outro"] as const) {
+      const c = b[name];
+      if (c?.secondary && c.secondary.role === c.role) {
+        add(
+          `/branding/${name}/secondary/role`,
+          "é a mesma logo do cartão. A miniatura serve para mostrar a outra logo: escolha " +
+            (c.role === "brand" ? "Parceiro." : "Marca."),
+        );
+      }
+    }
+    if (b.watermark && b.watermark2 && b.watermark.role === b.watermark2.role) {
+      add(
+        "/branding/watermark2/role",
+        `é a mesma logo da primeira marca d'água. Use ${b.watermark.role === "brand" ? "Parceiro" : "Marca"} ` +
+          "para mostrar as duas logos, cada uma num canto.",
+      );
+    }
+    if (
+      b.watermark && b.watermark2 && b.watermark.position === b.watermark2.position
+    ) {
+      add("/branding/watermark2/position", "é o mesmo canto da primeira marca d'água; as duas logos ficariam uma sobre a outra.");
     }
   }
   if (problems.length) throw invalid(problems);

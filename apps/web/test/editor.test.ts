@@ -171,3 +171,26 @@ describe("voltar ao valor inicial", () => {
     assert.equal(describeValue(["fade", "wipeleft"]), "fade, wipeleft");
   });
 });
+
+describe("simulador com transições próprias e efeito de logo (Fase 3D)", () => {
+  test("bate com o motor: abertura com saída própria, logo sobre a passagem, encerramento com entrada própria", () => {
+    const p = {
+      transition: { duration: 0.5 },
+      timing: { perPhotoMin: 1, perPhotoMax: 6 },
+      branding: {
+        intro: { duration: 2, transitionOut: { type: "circleopen", duration: 0.8 } },
+        between: { effect: "overlay", duration: 1.5, every: 2 },
+        outro: { duration: 2.5, transitionIn: { type: "wipeleft", duration: 0.7 } },
+      },
+    };
+    const fit = fitSegment(p, 5, 20);
+    assert.equal(fit.kind, "ok");
+    // 5 fotos: abertura → f1 → f2 ~logo~ f3 → f4 ~logo~ f5 → encerramento
+    const r = computeTiming({
+      photoCount: 5, fps: 30, transition: 0.5, perPhotoMin: 1, perPhotoMax: 6, maxDuration: 180, mode: "fixed", requestedTotal: 20,
+      cards: [2, 2.5],
+      timeline: { kinds: ["card", "photo", "photo", "photo", "photo", "photo", "card"], passages: [0.8, 0.5, 1.5, 0.5, 1.5, 0.7] },
+    });
+    assert.ok(Math.abs((fit as { perPhoto: number }).perPhoto - r.visiblePerPhoto) < 0.05, `${JSON.stringify(fit)} x ${r.visiblePerPhoto}`);
+  });
+});

@@ -76,6 +76,18 @@ export function resolveAudioSegment(input: AudioSegmentInput, trackDuration: num
   return { start, end, length, loop: input.loop ?? false };
 }
 
+export type SegmentKind = "photo" | "card" | "clip";
+
+/** Ordem dos segmentos e duração de cada passagem, quando as passagens não são todas iguais. */
+export interface TimelineShape {
+  /** Tipo de cada segmento, na ordem do vídeo (cartões e clipes na mesma ordem de `cards` e `clips`). */
+  kinds: SegmentKind[];
+  /** Duração (s) de cada passagem entre dois segmentos (kinds.length - 1). */
+  passages: number[];
+  /** Duração mínima (s) de cada segmento, além do que as passagens já exigem (ex.: logo sobre a foto). */
+  minSeconds?: number[];
+}
+
 export interface TimingInput {
   photoCount: number;
   fps: number;
@@ -94,6 +106,8 @@ export interface TimingInput {
   cards?: number[];
   /** Duração (s) do trecho usado de cada clipe de vídeo, na ordem da linha do tempo. */
   clips?: number[];
+  /** Sem ela, todas as passagens duram `transition`. */
+  timeline?: TimelineShape;
 }
 
 export interface TimingResult {
@@ -106,7 +120,10 @@ export interface TimingResult {
   cardFrames: number[];
   /** Quadros de cada clipe, na ordem recebida. */
   clipFrames: number[];
+  /** Quadros da transição do preset (passagem comum entre dois itens). */
   transitionFrames: number;
+  /** Quadros de cada passagem da linha do tempo. */
+  passageFrames: number[];
   /** Tempo médio em que cada foto fica visível sem estar em transição. */
   visiblePerPhoto: number;
   warnings: string[];
@@ -116,11 +133,11 @@ export interface TimingResult {
  * Regra de duração proporcional (seção 9 do documento de projeto).
  *
  * A linha do tempo tem S segmentos (N fotos + K cartões e clipes) unidos por S-1
- * transições de t segundos, que se sobrepõem. Cartões e clipes têm duração fixa
- * C (soma); as fotos dividem o resto: cada uma dura d = (T + (S-1)·t - C) / N,
- * e fica visível d - t.
+ * passagens que se sobrepõem (soma P). Cartões e clipes têm duração fixa C (soma);
+ * as fotos dividem o resto: cada uma dura d = (T + P - C) / N e fica visível d - t,
+ * com t a transição do preset. Com passagens iguais, P = (S-1)·t.
  *
- * Sem fotos, a duração do vídeo é a soma dos clipes e cartões (menos as transições).
+ * Sem fotos, a duração do vídeo é a soma dos clipes e cartões (menos as passagens).
  */
 export function computeTiming(input: TimingInput): TimingResult {
   const { photoCount: n, fps, perPhotoMin, perPhotoMax, maxDuration, mode, segment } = input;
@@ -134,28 +151,64 @@ export function computeTiming(input: TimingInput): TimingResult {
   const segments = n + k;
   const t = segments > 1 ? input.transition : 0;
   const transitionFrames = Math.round(t * fps);
-  // Cada segmento precisa caber entre duas transições.
-  const minSegmentFrames = 2 * transitionFrames + 1;
-  const cardFrames = cards.map((c) => Math.max(Math.round(c * fps), minSegmentFrames));
-  // Clipes não são esticados: quadros a mais não existem no arquivo.
-  const clipFrames = clips.map((c, i) => {
-    const frames = Math.floor(c * fps + 1e-6);
-    if (frames < minSegmentFrames) {
-      const minimum = Math.ceil((minSegmentFrames / fps) * 100) / 100;
-      throw new EngineError(
-        "clip_too_short",
-        `O clipe ${i + 1} tem ${c.toFixed(2)} s; com transições de ${t} s, o mínimo é ${minimum} s.`,
-        { clip: i, length: c, minimum },
-      );
+
+  // Sem forma informada, todas as passagens são iguais (a ordem não importa para as contas).
+  const shape: TimelineShape = input.timeline ?? {
+    kinds: [...cards.map(() => "card" as const), ...Array.from({ length: n }, () => "photo" as const), ...clips.map(() => "clip" as const)],
+    passages: Array.from({ length: Math.max(0, segments - 1) }, () => t),
+  };
+  const count = (kind: SegmentKind) => shape.kinds.filter((x) => x === kind).length;
+  if (
+    shape.kinds.length !== segments ||
+    count("photo") !== n ||
+    count("card") !== cards.length ||
+    count("clip") !== clips.length ||
+    shape.passages.length !== Math.max(0, segments - 1)
+  ) {
+    throw new EngineError("internal_error", "Linha do tempo inconsistente com as contagens de fotos, cartões e clipes");
+  }
+  const passageFrames = shape.passages.map((p) => Math.round(p * fps));
+  const passageTotal = passageFrames.reduce((a, b) => a + b, 0);
+  // Cada segmento precisa caber entre as suas duas passagens (e o mínimo extra, se houver).
+  // Sem forma informada, vale a regra de sempre: todo segmento cabe entre duas transições.
+  const minFrames = shape.kinds.map((_, i) =>
+    input.timeline
+      ? Math.max((passageFrames[i - 1] ?? 0) + (passageFrames[i] ?? 0) + 1, Math.ceil((shape.minSeconds?.[i] ?? 0) * fps - 1e-6))
+      : 2 * transitionFrames + 1,
+  );
+
+  const cardFrames: number[] = [];
+  const clipFrames: number[] = [];
+  const photoMin: number[] = [];
+  let cardIndex = 0;
+  let clipIndex = 0;
+  shape.kinds.forEach((kind, i) => {
+    if (kind === "card") {
+      cardFrames.push(Math.max(Math.round(cards[cardIndex++]! * fps), minFrames[i]!));
+    } else if (kind === "clip") {
+      const c = clips[clipIndex];
+      // Clipes não são esticados: quadros a mais não existem no arquivo.
+      const frames = Math.floor(c! * fps + 1e-6);
+      if (frames < minFrames[i]!) {
+        const minimum = Math.ceil((minFrames[i]! / fps) * 100) / 100;
+        throw new EngineError(
+          "clip_too_short",
+          `O clipe ${clipIndex + 1} tem ${c!.toFixed(2)} s; com as transições em volta dele, o mínimo é ${minimum} s.`,
+          { clip: clipIndex, length: c, minimum },
+        );
+      }
+      clipFrames.push(frames);
+      clipIndex++;
+    } else {
+      photoMin.push(minFrames[i]!);
     }
-    return frames;
   });
   const fixedFrames = [...cardFrames, ...clipFrames].reduce((a, b) => a + b, 0);
   const fixedTotal = fixedFrames / fps;
 
   // Só clipes (e cartões): a duração é a deles.
   if (n === 0) {
-    const totalFrames = fixedFrames - (segments - 1) * transitionFrames;
+    const totalFrames = fixedFrames - passageTotal;
     const total = totalFrames / fps;
     if (total > maxDuration + 1e-6) {
       throw new EngineError(
@@ -177,7 +230,9 @@ export function computeTiming(input: TimingInput): TimingResult {
         { segmentLength: segment.length, requestedTotal: total },
       );
     }
-    return { total, totalFrames, photoFrames: [], cardFrames, clipFrames, transitionFrames, visiblePerPhoto: 0, warnings };
+    return {
+      total, totalFrames, photoFrames: [], cardFrames, clipFrames, transitionFrames, passageFrames, visiblePerPhoto: 0, warnings,
+    };
   }
 
   let total: number;
@@ -212,8 +267,9 @@ export function computeTiming(input: TimingInput): TimingResult {
     }
   }
 
-  // Tempo visível por foto: (T + (K-1)·t - C) / N. Sem cartões e clipes, vira (T - t) / N.
-  const available = total + (k - 1) * t - fixedTotal;
+  // Tempo visível por foto: (T + P - C - N·t) / N. Com passagens iguais, vira (T + (K-1)·t - C) / N.
+  const passageSeconds = passageTotal / fps;
+  const available = total + passageSeconds - fixedTotal - n * t;
   let visible = available / n;
   if (visible < perPhotoMin - 1e-6) {
     const maxPhotos = Math.max(0, Math.floor(available / perPhotoMin + 1e-6));
@@ -226,7 +282,7 @@ export function computeTiming(input: TimingInput): TimingResult {
     );
   }
   if (visible > perPhotoMax + 1e-6) {
-    const reduced = n * perPhotoMax - (k - 1) * t + fixedTotal;
+    const reduced = n * (perPhotoMax + t) - passageSeconds + fixedTotal;
     warnings.push(
       `Poucas fotos para ${total.toFixed(2)} s: a duração foi reduzida para ${reduced.toFixed(2)} s ` +
         `(máximo de ${perPhotoMax} s por foto).`,
@@ -238,13 +294,24 @@ export function computeTiming(input: TimingInput): TimingResult {
   // Quantiza em quadros. O total é fixado primeiro e o resto da divisão é distribuído
   // entre as primeiras fotos, para a duração final bater com a pedida.
   const totalFrames = Math.max(
-    n * minSegmentFrames + fixedFrames - (segments - 1) * transitionFrames,
+    n * (2 * transitionFrames + 1) + fixedFrames - passageTotal,
     Math.round(total * fps),
   );
-  const framesToSplit = totalFrames + (segments - 1) * transitionFrames - fixedFrames;
+  const framesToSplit = totalFrames + passageTotal - fixedFrames;
   const baseFrames = Math.floor(framesToSplit / n);
   const remainder = framesToSplit - baseFrames * n;
   const photoFrames = Array.from({ length: n }, (_, i) => baseFrames + (i < remainder ? 1 : 0));
+  // Passagens longas (efeitos de logo, transições dos cartões) exigem fotos mais longas.
+  const worst = photoMin.findIndex((min, i) => photoFrames[i]! < min);
+  if (worst >= 0) {
+    const needed = Math.max(...photoMin) / fps;
+    throw new EngineError(
+      "too_many_photos",
+      `Fotos demais para ${(totalFrames / fps).toFixed(2)} s: as passagens mais longas (efeito de logo ou transições dos cartões) ` +
+        `exigem que cada foto dure pelo menos ${needed.toFixed(2)} s, e cada uma teria ${(baseFrames / fps).toFixed(2)} s.`,
+      { photoCount: n, maxPhotos: Math.max(0, Math.floor((framesToSplit / Math.max(...photoMin)) + 1e-6)), total: totalFrames / fps },
+    );
+  }
 
   return {
     total: totalFrames / fps,
@@ -253,6 +320,7 @@ export function computeTiming(input: TimingInput): TimingResult {
     cardFrames,
     clipFrames,
     transitionFrames,
+    passageFrames,
     visiblePerPhoto: baseFrames / fps - transitionFrames / fps,
     warnings,
   };

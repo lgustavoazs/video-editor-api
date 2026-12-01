@@ -23,6 +23,7 @@ import {
 import type { ApiConfig } from "./config.js";
 import { AudioLibrary } from "./audio.js";
 import { Db, type JobKind, type JobRow, type KeyRow } from "./db.js";
+import { DemoLibrary } from "./demos.js";
 import { registerDocs } from "./docs.js";
 import { ApiError, toHttpError } from "./errors.js";
 import { cleanup, inputDir, jobDir, JobQueue, outputFile, scaledPlatform, type StoredRequest } from "./jobs.js";
@@ -41,7 +42,7 @@ import { checkFile, discard, receiveUpload } from "./upload.js";
 import { checkCallbackUrl, WebhookSender } from "./webhook.js";
 
 const run = promisify(execFile);
-export const API_VERSION = "3C";
+export const API_VERSION = "3D";
 /** Pré-visualização: metade da resolução da plataforma e no máximo 10 s. */
 export const PREVIEW_SCALE = 0.5;
 export const PREVIEW_MAX_SECONDS = 10;
@@ -320,6 +321,7 @@ export async function buildApp(
       audio,
       logos: options.logos?.map((l) => ({ role: l.role, file: path(l.file) })),
       title: options.title,
+      cardCaptions: options.cardCaptions,
       scale,
       encode: kind === "preview" ? { x264Preset: "veryfast", crf: 26 } : undefined,
       audioTrack,
@@ -506,6 +508,20 @@ export async function buildApp(
   app.get("/v1/presets/luts", { preHandler: requireKey }, async () => ({
     luts: (await readdir(cfg.assets.lutsDir).catch(() => [] as string[])).filter((f) => f.endsWith(".cube")).sort(),
   }));
+  /** Vídeo curto de demonstração de uma transição ou de um efeito do cartão entre itens (editor). */
+  const demos = new DemoLibrary(cfg.dataDir, cfg.assets);
+  app.get<{ Params: { name: string } }>("/v1/presets/demos/:name", { preHandler: requireKey }, async (req, reply) => {
+    const name = req.params.name.replace(/\.mp4$/, "");
+    if (!demos.has(name)) throw new ApiError(404, "demo_not_found", `Não há demonstração "${name}"`);
+    const file = await demos.file(name);
+    const { size } = await stat(file);
+    return reply
+      .header("content-type", "video/mp4")
+      .header("content-length", String(size))
+      .header("cache-control", "private, max-age=86400")
+      .send(createReadStream(file));
+  });
+
   /** Confere um preset inteiro (como o editor exporta) com as mesmas regras dos arquivos. */
   app.post<{ Body: unknown }>("/v1/presets/validate", { preHandler: requireKey, bodyLimit: 256 * 1024 }, async (req) => {
     const body = req.body;
@@ -588,6 +604,7 @@ export async function buildApp(
       jobs: db.countByStatus(),
       keys: db.listKeys().filter((k) => !k.revoked_at).length,
       ttlHours: cfg.ttlHours,
+      demos: demos.status(),
       runningAsRoot: typeof process.getuid === "function" ? process.getuid() === 0 : null,
     };
   });
@@ -681,6 +698,12 @@ export async function buildApp(
   webhooks.start();
   if (cfg.adminKey && cfg.selftestWarmup) {
     selftestAssets().catch((err: unknown) => log.error({ err }, "falha ao gerar os arquivos do autoteste"));
+  }
+  if (cfg.selftestWarmup) {
+    // Demonstrações do editor: geradas uma vez e guardadas no volume (poucos segundos no total).
+    void demos
+      .warmup((name, err) => log.error({ err, name }, "falha ao gerar a demonstração"))
+      .then((made) => made > 0 && log.info({ made }, "demonstrações do editor geradas"));
   }
   const timer =
     cfg.cleanupMinutes > 0

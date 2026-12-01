@@ -132,5 +132,23 @@ describe("arquivos", () => {
       brand: ["marca d'água"],
       partner: ["cartão de encerramento"],
     });
+    assert.deepEqual(
+      brandingSlots({
+        watermark2: { role: "partner" },
+        intro: { role: "brand", secondary: { role: "partner" } },
+        between: { role: "alternate", effect: "overlay" },
+      }),
+      {
+        brand: ["cartão de abertura", "logo entre os itens (alternando)"],
+        partner: ["segunda marca d'água", "miniatura no cartão de abertura", "logo entre os itens (alternando)"],
+      },
+    );
+  });
+  test("texto dos cartões só vai no pedido quando foi trocado", () => {
+    assert.equal(buildRequest(draft()).options.cardCaptions, undefined);
+    assert.deepEqual(buildRequest(draft({ cardCaptions: { outro: " Patrocínio ", intro: "" } })).options.cardCaptions, {
+      outro: "Patrocínio",
+      intro: "",
+    });
   });
 });

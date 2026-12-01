@@ -52,6 +52,11 @@ export const ENUM_LABELS: Record<string, string> = {
   "bottom-right": "Canto inferior direito",
   brand: "Marca",
   partner: "Parceiro",
+  card: "Cartão",
+  overlay: "Logo sobre a passagem",
+  blurred: "Logo sobre fundo desfocado",
+  rise: "Subir devagar",
+  zoom: "Aproximar",
   sans: "Normal",
   "sans-bold": "Negrito",
   vintage: "Vintage",
@@ -274,35 +279,68 @@ interface TimelineShape {
   cards: number;
   /** Quantidade de cartões. */
   cardCount: number;
-  /** Duração de cada transição (0 se houver um item só). */
+  /** Duração da transição comum (0 se houver um item só). */
   t: number;
+  /** Soma das passagens (s): transições comuns, as dos cartões e as dos efeitos de logo. */
+  passages: number;
 }
 
-/** Cartões e transições de um vídeo com N fotos (supondo que as logos pedidas pelo estilo sejam enviadas). */
+/**
+ * Cartões e passagens de um vídeo com N fotos, como o motor monta
+ * (supondo que as logos pedidas pelo estilo sejam enviadas).
+ */
 export function timelineShape(preset: Preset, photos: number): TimelineShape {
   const b = preset.branding ?? {};
-  const list: number[] = [];
-  if (b.intro) list.push(b.intro.duration ?? 2);
-  if (b.between) {
-    const count = Math.floor((photos - 1) / (b.between.every ?? 3));
-    for (let i = 0; i < count; i++) list.push(b.between.duration ?? 2);
+  const t = preset.transition?.duration ?? 0;
+  const own = (tr: Json) => (tr ? (tr.duration ?? 0.6) : t);
+  const cards: number[] = [];
+  const passages: number[] = [];
+  let segments = 0;
+  let next: number | null = null;
+  const push = () => {
+    if (segments > 0) passages.push(next ?? t);
+    next = null;
+    segments++;
+  };
+  if (b.intro) {
+    push();
+    cards.push(b.intro.duration ?? 2);
+    next = own(b.intro.transitionOut);
   }
-  if (b.outro) list.push(b.outro.duration ?? 2);
-  const segments = photos + list.length;
+  const between = b.between;
+  for (let i = 0; i < photos; i++) {
+    push();
+    if (!between || i === photos - 1 || (i + 1) % (between.every ?? 3) !== 0) continue;
+    const effect = between.effect ?? "card";
+    if (effect === "card") {
+      next = own(between.transitionIn);
+      push();
+      cards.push(between.duration ?? 2);
+      next = own(between.transitionOut);
+    } else if (effect === "overlay") {
+      next = between.duration ?? 2;
+    }
+  }
+  if (b.outro) {
+    next = own(b.outro.transitionIn);
+    push();
+    cards.push(b.outro.duration ?? 2);
+  }
   return {
-    cards: list.reduce((a, x) => a + x, 0),
-    cardCount: list.length,
-    t: segments > 1 ? (preset.transition?.duration ?? 0) : 0,
+    cards: cards.reduce((a, x) => a + x, 0),
+    cardCount: cards.length,
+    t: segments > 1 ? t : 0,
+    passages: passages.reduce((a, x) => a + x, 0),
   };
 }
 
 /**
  * Duração do vídeo quando cada foto fica `visible` segundos na tela (mesma regra do motor):
- * T = N·v − (K−1)·t + C, com K cartões, transições de t s e cartões somando C s.
+ * T = N·(v + t) − P + C, com transições comuns de t s, passagens somando P s e cartões somando C s.
  */
 export function durationFor(preset: Preset, photos: number, visible: number): number {
   const s = timelineShape(preset, photos);
-  return photos * visible - (s.cardCount - 1) * s.t + s.cards;
+  return photos * (visible + s.t) - s.passages + s.cards;
 }
 
 /** Faixa de duração possível com N fotos, pelo mínimo e máximo por foto do estilo. */
@@ -324,7 +362,7 @@ export function fitSegment(preset: Preset, photos: number, seconds: number): Seg
   const total = Math.min(seconds, MAX_VIDEO_SECONDS);
   const visibleFor = (n: number) => {
     const s = timelineShape(preset, n);
-    return (total + (s.cardCount - 1) * s.t - s.cards) / n;
+    return (total + s.passages - s.cards) / n - s.t;
   };
   const v = visibleFor(photos);
   if (v < min - 1e-6) {
