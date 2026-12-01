@@ -42,7 +42,7 @@ import { checkFile, discard, receiveUpload } from "./upload.js";
 import { checkCallbackUrl, WebhookSender } from "./webhook.js";
 
 const run = promisify(execFile);
-export const API_VERSION = "3D";
+export const API_VERSION = "3E";
 /** Pré-visualização: metade da resolução da plataforma e no máximo 10 s. */
 export const PREVIEW_SCALE = 0.5;
 export const PREVIEW_MAX_SECONDS = 10;
@@ -192,6 +192,7 @@ export async function buildApp(
       warnings: JSON.parse(job.warnings_json) as string[],
       error: error ? { code: error.code, message: error.message, ...(admin && error.internal ? { internal: error.internal } : {}) } : null,
       audioTrack: stored.audioTrack ?? null,
+      rhythm: stored.rhythm ?? null,
     };
     if (job.callback_url) {
       view.webhook = {
@@ -344,13 +345,19 @@ export async function buildApp(
       key_id: keyId,
       kind,
       created_at: Date.now(),
-      request_json: JSON.stringify(stored),
+      request_json: JSON.stringify({ ...stored, rhythm: plan.rhythm }),
       warnings_json: JSON.stringify(unique),
       callback_url: options.callbackUrl ?? null,
       base_url: opts.baseUrl ?? null,
     });
     queue.enqueue(id, { priority: kind === "preview" });
-    return { duration: plan.duration, itemCount: plan.itemCount, warnings: unique, audioTrack: audioTrack ?? null };
+    return {
+      duration: plan.duration,
+      itemCount: plan.itemCount,
+      warnings: unique,
+      audioTrack: audioTrack ?? null,
+      rhythm: plan.rhythm ?? null,
+    };
   }
 
   /** Recebe o multipart, confere os arquivos e envia ao submit. Comum a vídeos e pré-visualizações. */
@@ -407,6 +414,7 @@ export async function buildApp(
         estimatedDuration: planned.duration,
         itemCount: planned.itemCount,
         audioTrack: planned.audioTrack,
+        rhythm: planned.rhythm,
         warnings: planned.warnings,
         statusUrl: `${base}/v1/videos/${id}`,
       });
@@ -430,6 +438,7 @@ export async function buildApp(
         estimatedDuration: planned.duration,
         itemCount: planned.itemCount,
         audioTrack: planned.audioTrack,
+        rhythm: planned.rhythm,
         warnings: planned.warnings,
         statusUrl: `${base}/v1/previews/${id}`,
       });

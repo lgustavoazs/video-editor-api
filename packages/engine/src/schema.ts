@@ -355,6 +355,32 @@ export const presetSchema = {
           type: "number", minimum: 0.2, maximum: 60, title: "Máximo por foto (s)",
           description: "Maior tempo de cada foto na tela. Com poucas fotos para a duração, o vídeo fica mais curto (com aviso) para não passar deste tempo.",
         },
+        sync: {
+          type: ["object", "null"],
+          title: "Sincronizar com a música",
+          description:
+            "As fotos trocam numa batida da música (a transição termina nela). Sem música, ou em música sem batida clara, volta à divisão igual (com aviso).",
+          additionalProperties: false,
+          default: null,
+          properties: {
+            every: {
+              type: "string", enum: ["auto", "1", "2", "4", "8"], default: "auto", title: "Trocar de foto a cada",
+              "x-labels": { auto: "Automático", "1": "1 batida", "2": "2 batidas", "4": "4 batidas (1 compasso)", "8": "8 batidas (2 compassos)" },
+              description:
+                "Automático: cada foto fica um número inteiro de batidas, dentro do mínimo e do máximo por foto, preenchendo o trecho. Valor fixo: todas as fotos ficam o mesmo número de batidas, e o vídeo pode acabar antes da música.",
+            },
+            pulse: {
+              type: "string", enum: ["off", "bar", "beat"], default: "off", title: "Pulso na batida",
+              "x-labels": { off: "Desligado", bar: "No começo de cada compasso", beat: "Em toda batida" },
+              description: "Um pequeno zoom que sobe na batida e volta suave, nas fotos.",
+            },
+            pulseStrength: {
+              type: "number", minimum: 0.01, maximum: 0.1, default: 0.04, title: "Força do pulso",
+              description: "Quanto a foto se aproxima no pulso (0,04 = 4%).",
+              "x-onlyWhen": { pulse: ["bar", "beat"] },
+            },
+          },
+        },
       },
     },
 

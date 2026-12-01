@@ -33,7 +33,15 @@ import {
   wrapText,
   type TextLayout,
 } from "./text.js";
-import { computeTiming, resolveAudioSegment, type AudioSegmentInput, type SegmentKind, type TimingResult } from "./timing.js";
+import { analyzeBeats, BEAT_CONFIDENCE_MIN } from "./beats.js";
+import {
+  computeTiming,
+  resolveAudioSegment,
+  type AudioSegmentInput,
+  type BeatGrid,
+  type SegmentKind,
+  type TimingResult,
+} from "./timing.js";
 import { assertTransitionsSupported, pickTransitions, type TransitionName } from "./transitions.js";
 
 export const MAX_ITEMS = 30;
@@ -100,6 +108,8 @@ export interface RenderResult {
   transitions: string[];
   audioSegment?: { start: number; end: number; looped: boolean };
   timing: TimingResult;
+  /** Sincronia com a música (quando o estilo pede). */
+  rhythm?: RhythmInfo;
   warnings: string[];
   stats: {
     prepareSeconds: number;
@@ -341,6 +351,17 @@ interface PlannedClip {
   audio?: { volume: number };
 }
 
+/** Resultado da sincronia com a música. */
+export interface RhythmInfo {
+  /** As fotos trocaram na batida? (falso sem música ou sem batida clara) */
+  synced: boolean;
+  bpm: number;
+  confidence: number;
+  every: "auto" | 1 | 2 | 4 | 8;
+  /** Batidas ocupadas por cada foto. */
+  beatsPerPhoto?: number[];
+}
+
 /**
  * Resultado do planejamento: tudo o que se decide sem processar imagem nem vídeo.
  * Os campos internos são usados pelo render; o resumo público está em `duration`,
@@ -350,6 +371,7 @@ export interface RenderPlan {
   duration: number;
   itemCount: number;
   warnings: string[];
+  rhythm?: RhythmInfo;
   /** @internal */
   internal: {
     segment?: ReturnType<typeof resolveAudioSegment>;
@@ -360,6 +382,8 @@ export interface RenderPlan {
     layout: TextLayout;
     safeTop: number;
     safeBottom: number;
+    /** Batidas (s, do início do vídeo) e o índice da primeira de um compasso, para o pulso. */
+    beats?: { times: number[]; downbeat: number };
   };
 }
 
@@ -434,6 +458,39 @@ export async function planRender(req: PlanRequest): Promise<RenderPlan> {
   );
   const cardDurations = timeline.entries.flatMap((e) => (e.kind === "card" ? [e.config.duration] : []));
   const clipLengths = timeline.entries.flatMap((e) => (e.kind === "item" && clipPlans.has(e.index) ? [clipPlans.get(e.index)!.length] : []));
+  // 2b. Ritmo: batidas do trecho da música, se o estilo pede sincronia.
+  const sync = preset.timing.sync;
+  let rhythm: RhythmInfo | undefined;
+  let beatGrid: BeatGrid | undefined;
+  if (sync) {
+    const every = sync.every === "auto" ? "auto" : (Number(sync.every) as 1 | 2 | 4 | 8);
+    if (!segment || !req.audio) {
+      warnings.push("O estilo sincroniza as fotos com a música, mas o vídeo não tem música: as fotos foram divididas igualmente.");
+    } else {
+      const length = Math.min(segment.length, platform.maxDuration);
+      const analysis = await analyzeBeats(req.audio.file, segment.start, length);
+      rhythm = { synced: false, bpm: analysis.bpm, confidence: analysis.confidence, every };
+      if (analysis.confidence < BEAT_CONFIDENCE_MIN || analysis.beats.length < 2) {
+        warnings.push(
+          `A música não tem uma batida clara no trecho escolhido (confiança ${analysis.confidence.toFixed(2)}): ` +
+            "as fotos foram divididas igualmente.",
+        );
+      } else {
+        // Com repetição do trecho, as batidas se repetem a cada volta.
+        const times: number[] = [];
+        for (let lap = 0; lap * segment.length < platform.maxDuration; lap++) {
+          for (const t of analysis.beats) {
+            const at = lap * segment.length + t;
+            if (at < platform.maxDuration && (lap === 0 || segment.loop)) times.push(at);
+          }
+          if (!segment.loop) break;
+        }
+        beatGrid = { times, period: analysis.period, downbeat: analysis.downbeat, every };
+        rhythm.synced = true;
+      }
+    }
+  }
+
   const timing = computeTiming({
     photoCount,
     fps,
@@ -447,8 +504,10 @@ export async function planRender(req: PlanRequest): Promise<RenderPlan> {
     cards: cardDurations,
     clips: clipLengths,
     timeline: { kinds, passages: timeline.passages.map((p) => p.duration), minSeconds: timeline.minSeconds },
+    beats: photoCount > 0 ? beatGrid : undefined,
   });
   warnings.push(...timing.warnings);
+  if (rhythm && timing.beatsPerPhoto) rhythm.beatsPerPhoto = timing.beatsPerPhoto;
 
   // Avisos que dependem só do pedido e do preset (repetidos no render, onde os textos são gerados).
   if (req.items.some((item) => item.caption && cleanText(item.caption)) && !preset.text?.caption) {
@@ -479,7 +538,11 @@ export async function planRender(req: PlanRequest): Promise<RenderPlan> {
     duration: timing.total,
     itemCount: count,
     warnings,
-    internal: { segment, clipPlans, logos, timeline, timing, layout, safeTop, safeBottom },
+    rhythm,
+    internal: {
+      segment, clipPlans, logos, timeline, timing, layout, safeTop, safeBottom,
+      beats: beatGrid ? { times: beatGrid.times, downbeat: beatGrid.downbeat } : undefined,
+    },
   };
 }
 
@@ -597,6 +660,19 @@ export async function renderVideo(req: RenderRequest): Promise<RenderResult> {
     const picked = pickTransitions(preset.transition, timeline.passages.filter((p) => p.type === null).length);
     const transitions = timeline.passages.map((p) => p.type ?? picked.shift()!);
     const starts = segmentStarts(segments, passageFrames, fps);
+
+    // Pulso na batida: zoom que sobe e volta em cada batida (ou no começo de cada compasso) dentro das fotos.
+    const sync = preset.timing.sync;
+    if (sync && sync.pulse !== "off" && plan.internal.beats) {
+      const { times, downbeat } = plan.internal.beats;
+      const chosen = times.filter((_, j) => sync.pulse === "beat" || (j - downbeat) % 4 === 0);
+      segments.forEach((seg, i) => {
+        if (seg.kind !== "photo") return;
+        const from = Math.round(starts[i]! * fps);
+        const local = chosen.map((t) => Math.round(t * fps) - from).filter((f) => f >= 0 && f < seg.frames - 2);
+        if (local.length > 0) seg.pulse = { frames: local, strength: sync.pulseStrength };
+      });
+    }
 
     // 3b. Efeitos de logo sobre a foto: a logo entra como imagem repetida só durante a janela.
     const effects: LogoEffect[] = [];
@@ -786,6 +862,7 @@ export async function renderVideo(req: RenderRequest): Promise<RenderResult> {
         ? { start: segment.start, end: segment.start + Math.min(segment.length, timing.total), looped }
         : undefined,
       timing,
+      rhythm: plan.rhythm,
       warnings,
       stats: {
         prepareSeconds: round(prepareSeconds),

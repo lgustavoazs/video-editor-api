@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import WaveSurfer from "wavesurfer.js";
 import RegionsPlugin, { type Region } from "wavesurfer.js/dist/plugins/regions.esm.js";
+import { BEAT_CONFIDENCE_MIN, BEAT_SAMPLE_RATE, detectBeats } from "../../../packages/engine/src/beatDetect.ts";
 import { api, type Track } from "./api.ts";
 import { FADE_CHOICES, formatTime, LIMITS_MB, parseTime, round3, type Draft, type MusicChoice } from "./lib.ts";
 
@@ -14,11 +15,21 @@ interface Props {
   onFades: (f: Draft["fades"]) => void;
   /** Entrada e saída definidas pelo estilo escolhido (o padrão). */
   presetAudio?: { fadeIn?: number; fadeOut?: number };
+  /** Sincronia com a música do estilo escolhido (mostra as batidas na forma de onda). */
+  beatSync?: { every?: string } | null;
+}
+
+/** Batidas encontradas no trecho (instantes na faixa inteira). */
+interface BeatView {
+  bpm: number;
+  confidence: number;
+  beats: number[];
+  downbeat: number;
 }
 
 const DEFAULT_SEGMENT = 30;
 
-export function MusicPanel({ music, onChange, maxDuration, tracks, fades, onFades, presetAudio }: Props) {
+export function MusicPanel({ music, onChange, maxDuration, tracks, fades, onFades, presetAudio, beatSync }: Props) {
   const fileInput = useRef<HTMLInputElement>(null);
   const [lastFile, setLastFile] = useState<File | undefined>(music.kind === "file" ? music.file : undefined);
   const [fileError, setFileError] = useState("");
@@ -126,6 +137,7 @@ export function MusicPanel({ music, onChange, maxDuration, tracks, fades, onFade
           start={music.start}
           end={music.end}
           maxDuration={maxDuration}
+          showBeats={Boolean(beatSync)}
           onRange={(start, end) => onChange({ ...music, start, end })}
         />
       )}
@@ -151,13 +163,23 @@ export function MusicPanel({ music, onChange, maxDuration, tracks, fades, onFade
 }
 
 /** Forma de onda com o trecho escolhido (arrastar para mover, puxar as bordas para ajustar). */
-function Segment(props: { url: string; start: number; end: number; maxDuration: number; onRange: (s: number, e: number) => void }) {
+function Segment(props: {
+  url: string;
+  start: number;
+  end: number;
+  maxDuration: number;
+  showBeats: boolean;
+  onRange: (s: number, e: number) => void;
+}) {
   const container = useRef<HTMLDivElement>(null);
   const region = useRef<Region | null>(null);
   const ws = useRef<WaveSurfer | null>(null);
   const [total, setTotal] = useState(0);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
   const [playing, setPlaying] = useState(false);
+  /** Faixa inteira em mono, na taxa da análise de batidas (preparada uma vez por faixa). */
+  const [mono, setMono] = useState<Float32Array | null>(null);
+  const [beats, setBeats] = useState<BeatView | null>(null);
   const onRange = useRef(props.onRange);
   onRange.current = props.onRange;
   const maxLen = props.maxDuration;
@@ -181,6 +203,12 @@ function Segment(props: { url: string; start: number; end: number; maxDuration: 
     w.on("decode", (duration) => {
       setTotal(duration);
       setState("ready");
+      const decoded = w.getDecodedData();
+      if (decoded) {
+        toMono(decoded)
+          .then(setMono)
+          .catch(() => setMono(null));
+      }
       // Mantém o trecho já escolhido; senão, começa com os primeiros segundos.
       let s = props.start;
       let e = props.end > props.start ? props.end : Math.min(duration, DEFAULT_SEGMENT, maxLen);
@@ -213,10 +241,50 @@ function Segment(props: { url: string; start: number; end: number; maxDuration: 
     }
   }, [props.start, props.end]);
 
+  // Batidas do trecho, recalculadas (com uma pequena espera) quando o trecho muda.
+  useEffect(() => {
+    if (!props.showBeats || !mono || props.end - props.start < 3) {
+      setBeats(null);
+      return;
+    }
+    const timer = setTimeout(() => {
+      const from = Math.floor(props.start * BEAT_SAMPLE_RATE);
+      const to = Math.min(mono.length, Math.floor(props.end * BEAT_SAMPLE_RATE));
+      const r = detectBeats(mono.subarray(from, to), BEAT_SAMPLE_RATE);
+      setBeats({ bpm: r.bpm, confidence: r.confidence, beats: r.beats.map((t) => t + props.start), downbeat: r.downbeat });
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [mono, props.start, props.end, props.showBeats]);
+
   const length = props.end - props.start;
+  const clear = beats !== null && beats.confidence >= BEAT_CONFIDENCE_MIN;
   return (
     <div className="segment">
-      <div ref={container} className="wave" />
+      <div className="wave-wrap">
+        <div ref={container} className="wave" />
+        {clear && total > 0 && (
+          <div className="beat-marks" aria-hidden>
+            {beats.beats.map((t, j) => (
+              <span
+                key={j}
+                className={(j - beats.downbeat) % 4 === 0 ? "beat bar" : "beat"}
+                style={{ left: `${(t / total) * 100}%` }}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+      {props.showBeats && state === "ready" && (
+        <p className="small beat-info">
+          {!mono
+            ? "Procurando as batidas…"
+            : beats === null
+              ? ""
+              : clear
+                ? `Batidas: ${String(beats.bpm).replace(".", ",")} BPM. As fotos vão trocar nas batidas (marcas na forma de onda; as mais fortes abrem cada compasso).`
+                : "Este trecho não tem uma batida clara: as fotos serão divididas igualmente."}
+        </p>
+      )}
       {state === "loading" && <p className="muted small">Lendo o áudio…</p>}
       {state === "error" && <p className="error small">Este navegador não conseguiu abrir o áudio. O envio ainda funciona: informe o trecho nos campos abaixo.</p>}
       <div className="row">
@@ -289,4 +357,16 @@ function FadeSelect(props: { label: string; value?: number; styleValue?: number;
       </select>
     </label>
   );
+}
+
+/** Mistura os canais e converte para a taxa da análise de batidas, pelo próprio navegador. */
+async function toMono(buffer: AudioBuffer): Promise<Float32Array> {
+  const frames = Math.ceil((buffer.duration * BEAT_SAMPLE_RATE));
+  const ctx = new OfflineAudioContext(1, frames, BEAT_SAMPLE_RATE);
+  const source = ctx.createBufferSource();
+  source.buffer = buffer;
+  source.connect(ctx.destination);
+  source.start();
+  const rendered = await ctx.startRendering();
+  return rendered.getChannelData(0);
 }

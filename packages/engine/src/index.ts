@@ -42,6 +42,7 @@ export {
   type PlanRequest,
   type RenderItem,
   type RenderPlan,
+  type RhythmInfo,
   type RenderRequest,
   type RenderResult,
 } from "./render.js";
@@ -49,3 +50,4 @@ export { ENGINE_ASSETS, PRESETS_DIR, REPO_ROOT, TEST_ASSETS_DIR } from "./cli/pa
 export { makeTestAssets, type TestClips } from "./cli/make-test-assets.js";
 export { listPresetFiles } from "./preset.js";
 export { DEMO_EFFECTS, demoNames, renderDemo } from "./demos.js";
+export { analyzeBeats, BEAT_CONFIDENCE_MIN, BEAT_SAMPLE_RATE, detectBeats, type BeatAnalysis } from "./beats.js";

@@ -16,6 +16,8 @@ export interface PhotoSegment {
   focus: Focus;
   /** Arquivo com a legenda já quebrada em linhas. */
   captionFile?: string;
+  /** Pulso na batida: quadros (dentro da foto) em que o zoom sobe, e quanto. */
+  pulse?: { frames: number[]; strength: number };
 }
 
 export interface CardSegment {
@@ -53,6 +55,17 @@ export function panDirection(motion: Preset["motion"], photoIndex: number): PanD
   return motion.pan;
 }
 
+/**
+ * Soma dos pulsos: em cada batida o valor sobe de 0 a 1 em 2 quadros e volta suave
+ * (meia-vida de ~0,12 s). Só uma batida pesa por vez na prática.
+ */
+function pulseTerms(frames: number[], fps: number): string {
+  const decay = n(Math.max(1, 0.17 * fps), 3);
+  return frames
+    .map((f) => `if(lt(on,${f}),0,if(lt(on,${f + 2}),(on-${f})/2,exp(-(on-${f + 2})/${decay})))`)
+    .join("+");
+}
+
 function zoompan(segment: PhotoSegment | CardSegment, width: number, height: number, fps: number): string {
   const frames = segment.frames;
   if (segment.kind === "card") {
@@ -60,7 +73,10 @@ function zoompan(segment: PhotoSegment | CardSegment, width: number, height: num
   }
   const { zoomFrom: from, zoomTo: to, pan, focus } = segment;
   const progress = frames > 1 ? `min(on/${frames - 1},1)` : "0";
-  const zoom = from === to ? n(from) : `${n(from)}+(${n(to - from)})*${progress}`;
+  let zoom = from === to ? n(from) : `${n(from)}+(${n(to - from)})*${progress}`;
+  if (segment.pulse && segment.pulse.frames.length > 0) {
+    zoom = `(${zoom})*(1+${n(segment.pulse.strength, 4)}*(${pulseTerms(segment.pulse.frames, fps)}))`;
+  }
   // sem deslocamento, a janela fica centrada no ponto de interesse, sem sair da imagem
   let x = `max(0,min(iw-iw/zoom,${n(focus.x)}*iw-iw/zoom/2))`;
   let y = `max(0,min(ih-ih/zoom,${n(focus.y)}*ih-ih/zoom/2))`;

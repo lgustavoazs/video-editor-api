@@ -63,6 +63,13 @@ export interface CardConfig {
   transitionOut?: CardTransition | null;
 }
 
+/** Fotos trocando na batida da música (grupo Ritmo). */
+export interface BeatSyncConfig {
+  every: "auto" | "1" | "2" | "4" | "8";
+  pulse: "off" | "bar" | "beat";
+  pulseStrength: number;
+}
+
 /** Efeito do cartão entre itens. */
 export type BetweenEffect = "card" | "overlay" | "blurred";
 
@@ -103,7 +110,7 @@ export interface Preset {
     pan: "none" | "left" | "right" | "up" | "down" | "alternate";
   };
   transition: TransitionConfig;
-  timing: { perPhotoMin: number; perPhotoMax: number };
+  timing: { perPhotoMin: number; perPhotoMax: number; sync: BeatSyncConfig | null };
   audio: { fadeIn: number; fadeOut: number; volume: number; clipDucking: number };
   letterbox: number;
   text: { title: TitleStyle | null; caption: TextStyle | null } | null;

@@ -997,3 +997,29 @@ video.sample-video {
 .effect-logo {
   pointer-events: none;
 }
+
+/* ---- Fase 3E: batidas na forma de onda ---- */
+.wave-wrap {
+  position: relative;
+}
+.beat-marks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.beat-marks .beat {
+  position: absolute;
+  top: 70%;
+  bottom: 0;
+  width: 1px;
+  background: var(--accent);
+  opacity: 0.55;
+}
+.beat-marks .beat.bar {
+  top: 45%;
+  width: 2px;
+  opacity: 0.9;
+}
+.beat-info {
+  margin: 4px 0 0;
+}

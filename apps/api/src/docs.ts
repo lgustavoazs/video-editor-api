@@ -43,6 +43,7 @@ const accepted = (statusPath: string) => ({
             estimatedDuration: { type: "number", description: "Duração prevista do vídeo, em segundos" },
             itemCount: { type: "integer" },
             audioTrack: { $ref: "#/components/schemas/AudioTrackChoice" },
+            rhythm: { $ref: "#/components/schemas/Rhythm" },
             warnings: { type: "array", items: { type: "string" } },
             statusUrl: { type: "string", description: `Consulta do estado (${statusPath})` },
           },
@@ -102,6 +103,18 @@ export function openApiDocument(version: string) {
         },
         VideoOptions: clone(optionsSchema),
         PreviewOptions: clone(previewOptionsSchema),
+        Rhythm: {
+          type: ["object", "null"],
+          description:
+            "Sincronia com a música, quando o preset liga `timing.sync`. `synced` é falso sem música ou sem batida clara (as fotos foram divididas igualmente).",
+          properties: {
+            synced: { type: "boolean" },
+            bpm: { type: "number", description: "Andamento encontrado no trecho" },
+            confidence: { type: "number", description: "0 a 1; abaixo de 0,35 a batida não é clara" },
+            every: { description: '"auto" ou número de batidas por foto' },
+            beatsPerPhoto: { type: "array", items: { type: "integer" } },
+          },
+        },
         AudioTrackChoice: {
           type: ["object", "null"],
           description: "Música escolhida da biblioteca (com `seed` quando sorteada por clima, para repetir o sorteio)",
@@ -126,6 +139,7 @@ export function openApiDocument(version: string) {
             warnings: { type: "array", items: { type: "string" } },
             error: { type: ["object", "null"], properties: { code: { type: "string" }, message: { type: "string" } } },
             audioTrack: { $ref: "#/components/schemas/AudioTrackChoice" },
+            rhythm: { $ref: "#/components/schemas/Rhythm" },
             result: {
               type: "object",
               properties: {

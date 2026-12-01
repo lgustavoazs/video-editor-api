@@ -2,7 +2,7 @@
 
 Site/API que aplica efeitos em fotos (sem IA, com presets JSON fixos) e gera vídeos curtos com áudio para Instagram, Facebook, TikTok e YouTube Shorts.
 
-**Estado atual: Fase 3D (logos e cartões).** O motor renderiza fotos e clipes com todos os efeitos do catálogo, logos, texto e trecho de áudio. A API recebe os arquivos, enfileira, avisa por webhook e devolve o vídeo, com documentação em `/docs`. O site, em `/app`, cria vídeos pelo navegador (computador ou celular). Na aba Estilos, um editor visual cria e ajusta presets, com prévia rápida, amostra real, explicações em cada controle e simulador de duração.
+**Estado atual: Fase 3E (ritmo da música).** O motor renderiza fotos e clipes com todos os efeitos do catálogo, logos, texto e trecho de áudio. A API recebe os arquivos, enfileira, avisa por webhook e devolve o vídeo, com documentação em `/docs`. O site, em `/app`, cria vídeos pelo navegador (computador ou celular). Na aba Estilos, um editor visual cria e ajusta presets, com prévia rápida, amostra real, explicações em cada controle e simulador de duração.
 
 ## Estrutura
 
@@ -93,11 +93,19 @@ Os presets por nicho virão depois, criados com a ficha de nicho.
 | `photo` | Enquadramento (`cover`, `contain`, `auto`), fundo do `contain` e a lista de filtros: `color`, `curves`, `grayscale`, `sepia`, `lut`, `vignette`, `grain`, `blur`, `sharpen`, `clarity`. Vale também para os clipes |
 | `motion` | Zoom lento (Ken Burns) e deslocamento |
 | `transition` | `type` (uma) ou `types` (lista) entre as 58 do FFmpeg, com `order` `cycle` (rodízio) ou `random` (sorteio com `seed` fixa) |
-| `timing` | Tempo mínimo e máximo de cada foto |
+| `timing` | Tempo mínimo e máximo de cada foto; `sync`: fotos trocando na batida da música |
 | `audio` | Fades, volume e volume da música durante clipes com som (`clipDucking`) |
 | `letterbox` | Barras de cinema |
 | `text` | Estilo do título e das legendas |
 | `branding` | Onde cada logo aparece: `watermark` e `watermark2` (uma em cada canto), `intro`, `outro`, `between` |
+
+Ritmo da música (`timing.sync`):
+
+- As batidas são encontradas no trecho escolhido por análise de sinal (sem IA): ataques do som, andamento e posição de cada batida. A foto nova fica inteira na tela exatamente na batida (a transição termina nela).
+- `every`: `"auto"` (padrão) divide as batidas disponíveis entre as fotos, em compassos (4), meios compassos (2) ou batidas, sem deixar uma foto muito mais longa que outra; `"1"`, `"2"`, `"4"` ou `"8"` fixam o número de batidas de cada foto (o vídeo pode acabar antes da música, com aviso).
+- `pulse`: `"off"`, `"bar"` (no começo de cada compasso) ou `"beat"` (em toda batida): um pequeno zoom que sobe e volta (`pulseStrength`, padrão 0,04).
+- Clipes e cartões mantêm a duração deles; a foto seguinte volta a trocar na batida.
+- Sem música, ou em música sem batida clara (confiança abaixo de 0,35), as fotos são divididas igualmente e o pedido traz um aviso. O estado do pedido informa `rhythm` (`synced`, `bpm`, `confidence`, `beatsPerPhoto`).
 
 Logos (`branding`):
 
@@ -121,7 +129,7 @@ Tela **Novo vídeo**:
 - Fotos e clipes: escolher ou arrastar arquivos; **a ordem da lista é a ordem do vídeo** (arrastar para reordenar; no celular, segurar um instante antes; ou usar as setas).
 - Para incluir mais itens: o quadro **+** no fim da lista, ou arrastar arquivos do computador **para o ponto da lista onde devem entrar** (uma barra laranja mostra a posição).
 - Tocar num item: **área exibida** da foto ou do clipe (tocar para centralizar a moldura e **aproximar** de 100% a 400%); no clipe, também início e fim assistindo e o som original. Legenda por item.
-- Música: arquivo próprio ou da biblioteca, com o **trecho escolhido na forma de onda** (arrastar a faixa laranja; ouvir antes) e o **início e o fim** da música: padrão do estilo, corte seco ou suave (0,5 a 3 s).
+- Música: arquivo próprio ou da biblioteca, com o **trecho escolhido na forma de onda** (com um estilo que sincroniza com a música, as **batidas aparecem marcadas** e o BPM é mostrado) (arrastar a faixa laranja; ouvir antes) e o **início e o fim** da música: padrão do estilo, corte seco ou suave (0,5 a 3 s).
 - Plataformas: Reels do Instagram e do Facebook, TikTok e Shorts em 1080×1920; feed do Instagram e do Facebook em 1080×1350 (4:5).
 - Logos de marca e parceiro; a tela avisa se o estilo escolhido não usa a logo, a legenda ou o título. **Textos dos cartões** (ex.: "Apoio", "Patrocínio") podem ser trocados só para aquele vídeo.
 - Envio com progresso, acompanhamento da geração, player e download.
