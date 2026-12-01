@@ -243,7 +243,10 @@ export function openApiDocument(version: string) {
         post: {
           tags: ["Catálogo"],
           summary: "Conferir um preset inteiro (com extends) com as regras do servidor",
-          description: "Devolve o preset resolvido (herança aplicada e valores padrão preenchidos) ou 422 com o motivo, em português.",
+          description:
+            "Devolve o preset resolvido (herança aplicada e valores padrão preenchidos) ou 422 `invalid_preset` com o motivo, em português. " +
+            "Em `error.details.fields` vem um item por problema: `path` (caminho JSON do campo), `field` (nome do campo como aparece no editor) e `message`. " +
+            "O mesmo formato vale para qualquer pedido com preset inválido (preset enviado inteiro ou `overrides`).",
           security: [{ apiKey: [] }],
           requestBody: { required: true, content: { "application/json": { schema: { type: "object" } } } },
           responses: { "200": { description: "Válido: { ok: true, preset }" }, ...errors(400, 401, 422) },

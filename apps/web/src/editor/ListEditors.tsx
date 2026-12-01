@@ -1,12 +1,14 @@
 import { useState } from "react";
-import { SchemaField } from "./SchemaField.tsx";
-import { filterSchemas, label, newFilter, SAMPLE_ONLY, type Json } from "./schemaUtil.ts";
+import { FieldError, ResetButton, SchemaField } from "./SchemaField.tsx";
+import { canonical, changed, filterSchemas, label, newFilter, SAMPLE_ONLY, type Json } from "./schemaUtil.ts";
 
 /** Lista de filtros: aplicados na ordem em que aparecem. */
-export function FiltersEditor(props: { schema: Json; luts: string[]; value: Json[]; onChange: (v: Json[]) => void }) {
+export function FiltersEditor(props: { schema: Json; luts: string[]; value: Json[]; initial?: Json[]; onChange: (v: Json[]) => void }) {
   const kinds = filterSchemas(props.schema);
   const [adding, setAdding] = useState(kinds[0]?.properties?.type?.const ?? "color");
   const list = props.value ?? [];
+  const initial = props.initial ?? [];
+  const listChanged = canonical(list) !== canonical(initial);
   const max: number = props.schema?.properties?.photo?.properties?.filters?.maxItems ?? 12;
 
   const move = (i: number, d: number) => {
@@ -19,11 +21,16 @@ export function FiltersEditor(props: { schema: Json; luts: string[]; value: Json
 
   return (
     <fieldset className="schema-object">
-      <legend>Filtros (aplicados de cima para baixo)</legend>
+      <legend>
+        Filtros (aplicados de cima para baixo)
+        <ResetButton show={listChanged} initial={initial.length ? `${initial.length} filtro(s)` : "nenhum filtro"} onReset={() => props.onChange(structuredClone(initial))} what="lista de filtros" />
+      </legend>
       {list.length === 0 && <p className="muted small">Nenhum filtro: cores originais.</p>}
       <ol className="filter-list">
         {list.map((f, i) => {
           const node = kinds.find((k) => k.properties?.type?.const === f.type);
+          // Os ↺ de cada ajuste comparam com o filtro que estava nesta posição, se for do mesmo tipo.
+          const before = initial[i]?.type === f.type ? initial[i] : undefined;
           return (
             <li key={i} className="filter-item">
               <div className="filter-head">
@@ -40,9 +47,18 @@ export function FiltersEditor(props: { schema: Json; luts: string[]; value: Json
                   ✕
                 </button>
               </div>
+              {node?.description && <p className="muted small filter-desc">{node.description}</p>}
+              <FieldError path={`/photo/filters/${i}`} />
               {f.type === "lut" ? (
                 <label className="field">
-                  <span className="field-label">Arquivo LUT</span>
+                  <span className="field-label">
+                    Arquivo LUT
+                    <ResetButton
+                      show={before !== undefined && changed(f.file, before.file)}
+                      initial={before?.file}
+                      onReset={() => props.onChange(list.map((x, j) => (j === i ? { ...x, file: before!.file } : x)))}
+                    />
+                  </span>
                   <select value={f.file ?? ""} onChange={(e) => props.onChange(list.map((x, j) => (j === i ? { ...x, file: e.target.value } : x)))}>
                     {props.luts.map((l) => (
                       <option key={l} value={l}>
@@ -54,8 +70,11 @@ export function FiltersEditor(props: { schema: Json; luts: string[]; value: Json
               ) : (
                 <SchemaField
                   name={f.type}
-                  node={node}
+                  node={node && { ...node, description: undefined }}
+                  path={`/photo/filters/${i}`}
                   value={f}
+                  initial={before}
+                  hasInitial={before !== undefined}
                   flat
                   onChange={(v) => props.onChange(list.map((x, j) => (j === i ? { ...v, type: f.type } : x)))}
                 />
@@ -88,11 +107,13 @@ export function FiltersEditor(props: { schema: Json; luts: string[]; value: Json
 }
 
 /** Transições: uma lista (uma só = sempre a mesma), em rodízio ou sorteio, e a duração. */
-export function TransitionsEditor(props: { node: Json; value: Json; onChange: (v: Json) => void }) {
+export function TransitionsEditor(props: { node: Json; value: Json; initial: Json; onChange: (v: Json) => void }) {
   const all: string[] = props.node?.properties?.types?.items?.enum ?? [];
   const value = props.value ?? {};
   const types: string[] = value.types ?? (value.type ? [value.type] : ["fade"]);
   const [adding, setAdding] = useState(all.find((t) => !types.includes(t)) ?? "fade");
+  const init = props.initial ?? {};
+  const initialTypes: string[] = init.types ?? (init.type ? [init.type] : ["fade"]);
   // O editor sempre grava a lista ("types"); uma lista de um item equivale a "type".
   const set = (patch: Json) => {
     const next = { ...value, ...patch };
@@ -101,8 +122,12 @@ export function TransitionsEditor(props: { node: Json; value: Json; onChange: (v
   };
   return (
     <div className="fields">
+      <FieldError path="/transition" />
       <div className="field">
-        <span className="field-label">Tipos de transição</span>
+        <span className="field-label">
+          Tipos de transição
+          <ResetButton show={changed(types, initialTypes)} initial={initialTypes} onReset={() => set({ types: [...initialTypes] })} what="tipos de transição" />
+        </span>
         <div className="chips">
           {types.map((t) => (
             <span key={t} className="chip">
@@ -128,12 +153,12 @@ export function TransitionsEditor(props: { node: Json; value: Json; onChange: (v
         <span className="muted small">A prévia rápida mostra todas como dissolver; a amostra real mostra cada uma.</span>
       </div>
       {types.length > 1 && (
-        <SchemaField name="order" node={props.node.properties.order} value={value.order} onChange={(v) => set({ order: v })} />
+        <SchemaField name="order" node={props.node.properties.order} path="/transition/order" value={value.order} initial={init.order} hasInitial onChange={(v) => set({ order: v })} />
       )}
       {types.length > 1 && value.order === "random" && (
-        <SchemaField name="seed" node={props.node.properties.seed} value={value.seed} onChange={(v) => set({ seed: v })} />
+        <SchemaField name="seed" node={props.node.properties.seed} path="/transition/seed" value={value.seed} initial={init.seed} hasInitial onChange={(v) => set({ seed: v })} />
       )}
-      <SchemaField name="duration" node={props.node.properties.duration} value={value.duration} onChange={(v) => set({ duration: v })} />
+      <SchemaField name="duration" node={props.node.properties.duration} path="/transition/duration" value={value.duration} initial={init.duration} hasInitial onChange={(v) => set({ duration: v })} />
       <p className="muted small">Passagens que tocam um cartão de logo são sempre dissolvidas ({label("fade")}).</p>
     </div>
   );

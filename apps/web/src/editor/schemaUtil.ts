@@ -246,3 +246,92 @@ export function previewPhotoSeconds(timing: Json): number {
   const max = timing?.perPhotoMax ?? 6;
   return Math.min(max, Math.max(min, 2.5));
 }
+
+// ---------------- voltar ao valor inicial ----------------
+
+/** O valor mudou em relação ao inicial? Campos ausentes valem o padrão do schema. */
+export function changed(value: Json, initial: Json, fallback?: Json): boolean {
+  return canonical(value === undefined ? fallback : value) !== canonical(initial === undefined ? fallback : initial);
+}
+
+/** Valor para exibir ao lado do ↺ ("1,5", "Cortar para preencher", "desligado"). */
+export function describeValue(v: Json): string {
+  if (v === undefined || v === null) return "desligado";
+  if (typeof v === "number") return String(Math.round(v * 1000) / 1000).replace(".", ",");
+  if (typeof v === "boolean") return v ? "sim" : "não";
+  if (typeof v === "string") return ENUM_LABELS[v] ?? (v === "" ? "vazio" : v);
+  if (Array.isArray(v)) return v.map(describeValue).join(", ");
+  return "ligado";
+}
+
+// ---------------- simulador de duração ----------------
+
+/** Plataformas: o vídeo nunca passa de 180 s (o maior limite entre os perfis). */
+export const MAX_VIDEO_SECONDS = 180;
+
+interface TimelineShape {
+  /** Soma das durações dos cartões de logo (s). */
+  cards: number;
+  /** Quantidade de cartões. */
+  cardCount: number;
+  /** Duração de cada transição (0 se houver um item só). */
+  t: number;
+}
+
+/** Cartões e transições de um vídeo com N fotos (supondo que as logos pedidas pelo estilo sejam enviadas). */
+export function timelineShape(preset: Preset, photos: number): TimelineShape {
+  const b = preset.branding ?? {};
+  const list: number[] = [];
+  if (b.intro) list.push(b.intro.duration ?? 2);
+  if (b.between) {
+    const count = Math.floor((photos - 1) / (b.between.every ?? 3));
+    for (let i = 0; i < count; i++) list.push(b.between.duration ?? 2);
+  }
+  if (b.outro) list.push(b.outro.duration ?? 2);
+  const segments = photos + list.length;
+  return {
+    cards: list.reduce((a, x) => a + x, 0),
+    cardCount: list.length,
+    t: segments > 1 ? (preset.transition?.duration ?? 0) : 0,
+  };
+}
+
+/**
+ * Duração do vídeo quando cada foto fica `visible` segundos na tela (mesma regra do motor):
+ * T = N·v − (K−1)·t + C, com K cartões, transições de t s e cartões somando C s.
+ */
+export function durationFor(preset: Preset, photos: number, visible: number): number {
+  const s = timelineShape(preset, photos);
+  return photos * visible - (s.cardCount - 1) * s.t + s.cards;
+}
+
+/** Faixa de duração possível com N fotos, pelo mínimo e máximo por foto do estilo. */
+export function durationRange(preset: Preset, photos: number): { min: number; max: number; cards: number } {
+  const min = preset.timing?.perPhotoMin ?? 1.5;
+  const max = preset.timing?.perPhotoMax ?? 6;
+  return { min: durationFor(preset, photos, min), max: durationFor(preset, photos, max), cards: timelineShape(preset, photos).cards };
+}
+
+export type SegmentFit =
+  | { kind: "ok"; perPhoto: number }
+  | { kind: "shortened"; total: number }
+  | { kind: "too_many"; maxPhotos: number };
+
+/** O que acontece com N fotos num trecho de música de `seconds` s. */
+export function fitSegment(preset: Preset, photos: number, seconds: number): SegmentFit {
+  const min = preset.timing?.perPhotoMin ?? 1.5;
+  const max = preset.timing?.perPhotoMax ?? 6;
+  const total = Math.min(seconds, MAX_VIDEO_SECONDS);
+  const visibleFor = (n: number) => {
+    const s = timelineShape(preset, n);
+    return (total + (s.cardCount - 1) * s.t - s.cards) / n;
+  };
+  const v = visibleFor(photos);
+  if (v < min - 1e-6) {
+    let n = photos - 1;
+    while (n > 0 && visibleFor(n) < min - 1e-6) n--;
+    return { kind: "too_many", maxPhotos: n };
+  }
+  if (v > max + 1e-6) return { kind: "shortened", total: durationFor(preset, photos, max) };
+  return { kind: "ok", perPhoto: v };
+}

@@ -1,4 +1,25 @@
-import { defaultsFor, fieldKind, isNullable, label, type Json } from "./schemaUtil.ts";
+import { createContext, useContext } from "react";
+import { changed, defaultsFor, describeValue, fieldKind, isNullable, label, type Json } from "./schemaUtil.ts";
+
+/** Erros de validação por caminho do campo ("/branding/between/duration" → mensagem). */
+export const FieldErrors = createContext<Record<string, string>>({});
+
+/** Mensagem de erro de um campo (se houver), no lugar onde o campo aparece. */
+export function FieldError({ path }: { path: string }) {
+  const message = useContext(FieldErrors)[path];
+  return message ? <span className="field-error small">{message}</span> : null;
+}
+
+/** Botão ↺: volta o campo ao valor de quando o estilo foi aberto. */
+export function ResetButton(props: { show: boolean; initial: Json; onReset: () => void; what?: string }) {
+  if (!props.show) return null;
+  const tip = `Voltar ao valor inicial (${describeValue(props.initial)})`;
+  return (
+    <button type="button" className="icon reset" title={tip} aria-label={props.what ? `${tip}: ${props.what}` : tip} onClick={props.onReset}>
+      ↺
+    </button>
+  );
+}
 
 interface Props {
   node: Json;
@@ -6,6 +27,12 @@ interface Props {
   onChange: (v: Json) => void;
   /** Rótulo quando o nó não tem `title`. */
   name: string;
+  /** Caminho JSON do campo (para achar a mensagem de erro). */
+  path: string;
+  /** Valor de quando o estilo foi aberto. */
+  initial?: Json;
+  /** Há um valor inicial para comparar? (falso num filtro acrescentado agora). */
+  hasInitial?: boolean;
   /** Campos a não desenhar dentro de um objeto (tratados à parte). */
   skip?: string[];
   /** Desenha os filhos de um objeto sem a moldura (o grupo já tem título). */
@@ -26,16 +53,23 @@ const fmt = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(2).repla
  * Um campo do preset desenhado a partir do schema: as faixas, os textos e os valores
  * possíveis vêm de lá, então o editor não deixa sair do que o motor aceita.
  */
-export function SchemaField({ node, value, onChange, name, skip = [], flat = false }: Props) {
+export function SchemaField({ node, value, onChange, name, path, initial, hasInitial = false, skip = [], flat = false }: Props) {
+  const errors = useContext(FieldErrors);
   const kind = fieldKind(node);
   const title: string = node?.title ?? name;
   const hint: string | undefined = node?.description;
   const current = value === undefined ? node?.default : value;
+  const isChanged = hasInitial && changed(value, initial, node?.default);
+  const reset = () => onChange(initial === undefined ? undefined : structuredClone(initial));
+  const error = errors[path];
+  const err = error ? <span className="field-error small">{error}</span> : null;
+  const resetButton = <ResetButton show={isChanged} initial={initial === undefined ? node?.default : initial} onReset={reset} what={title} />;
 
   if (kind === "object") {
     const nullable = isNullable(node);
     const on = current !== null && current !== undefined;
     const children = Object.entries<Json>(node.properties ?? {}).filter(([k, child]) => !skip.includes(k) && child.const === undefined);
+    const childHasInitial = hasInitial && initial !== null && initial !== undefined;
     const body = on && (
       <div className={flat ? "fields" : "fields nested"}>
         {children.map(([key, child]) => (
@@ -43,7 +77,10 @@ export function SchemaField({ node, value, onChange, name, skip = [], flat = fal
             key={key}
             name={key}
             node={child}
+            path={`${path}/${key}`}
             value={current?.[key]}
+            initial={childHasInitial ? initial[key] : undefined}
+            hasInitial={childHasInitial}
             onChange={(v) => {
               const next = { ...(current ?? {}) };
               if (v === undefined) delete next[key];
@@ -54,7 +91,9 @@ export function SchemaField({ node, value, onChange, name, skip = [], flat = fal
         ))}
       </div>
     );
-    if (flat && !nullable) return <>{body}</>;
+    if (flat && !nullable) return <>{hint && <p className="muted small">{hint}</p>}{err}{body}</>;
+    // Num bloco opcional, o ↺ do título só aparece quando ele foi ligado ou desligado.
+    const toggled = hasInitial && (initial === null || initial === undefined) !== !on;
     return (
       <fieldset className="schema-object">
         <legend>
@@ -66,8 +105,10 @@ export function SchemaField({ node, value, onChange, name, skip = [], flat = fal
           ) : (
             title
           )}
+          <ResetButton show={toggled} initial={initial} onReset={reset} what={title} />
         </legend>
         {hint && <p className="muted small">{hint}</p>}
+        {err}
         {body}
       </fieldset>
     );
@@ -79,12 +120,23 @@ export function SchemaField({ node, value, onChange, name, skip = [], flat = fal
     const v: number = typeof current === "number" ? current : min;
     const st = step(min, max, kind === "integer");
     return (
-      <label className="field">
+      <div className={error ? "field has-error" : "field"}>
         <span className="field-label">
           {title}: <strong>{fmt(v)}</strong>
+          {resetButton}
         </span>
         <span className="range-row">
-          <input type="range" min={min} max={max} step={st} value={v} aria-label={title} onChange={(e) => onChange(Number(e.target.value))} />
+          <input
+            type="range"
+            min={min}
+            max={max}
+            step={st}
+            value={v}
+            aria-label={title}
+            title={isChanged ? "Duplo clique volta ao valor inicial" : undefined}
+            onChange={(e) => onChange(Number(e.target.value))}
+            onDoubleClick={() => isChanged && reset()}
+          />
           <input
             className="num"
             type="number"
@@ -100,15 +152,19 @@ export function SchemaField({ node, value, onChange, name, skip = [], flat = fal
           />
         </span>
         {hint && <span className="muted small">{hint}</span>}
-      </label>
+        {err}
+      </div>
     );
   }
 
   if (kind === "enum") {
     return (
-      <label className="field">
-        <span className="field-label">{title}</span>
-        <select value={current ?? ""} onChange={(e) => onChange(e.target.value)}>
+      <div className={error ? "field has-error" : "field"}>
+        <span className="field-label">
+          {title}
+          {resetButton}
+        </span>
+        <select value={current ?? ""} aria-label={title} onChange={(e) => onChange(e.target.value)}>
           {(node.enum as string[]).map((opt) => (
             <option key={opt} value={opt}>
               {label(opt)}
@@ -116,35 +172,50 @@ export function SchemaField({ node, value, onChange, name, skip = [], flat = fal
           ))}
         </select>
         {hint && <span className="muted small">{hint}</span>}
-      </label>
+        {err}
+      </div>
     );
   }
 
   if (kind === "color") {
     return (
-      <label className="field color-field">
-        <span className="field-label">{title}</span>
-        <input type="color" value={current ?? "#000000"} onChange={(e) => onChange(e.target.value)} />
-      </label>
+      <div className={error ? "field color-field has-error" : "field color-field"}>
+        <span className="field-label">
+          {title}
+          {resetButton}
+        </span>
+        <input type="color" aria-label={title} value={current ?? "#000000"} onChange={(e) => onChange(e.target.value)} />
+        {err}
+      </div>
     );
   }
 
   if (kind === "boolean") {
     return (
-      <label className="check">
-        <input type="checkbox" checked={Boolean(current)} onChange={(e) => onChange(e.target.checked)} />
-        {title}
-      </label>
+      <div className="field">
+        <span className="row">
+          <label className="check">
+            <input type="checkbox" checked={Boolean(current)} onChange={(e) => onChange(e.target.checked)} />
+            {title}
+          </label>
+          {resetButton}
+        </span>
+        {err}
+      </div>
     );
   }
 
   if (kind === "string") {
     return (
-      <label className="field">
-        <span className="field-label">{title}</span>
-        <input value={current ?? ""} maxLength={node.maxLength} onChange={(e) => onChange(e.target.value || undefined)} />
+      <div className={error ? "field has-error" : "field"}>
+        <span className="field-label">
+          {title}
+          {resetButton}
+        </span>
+        <input value={current ?? ""} aria-label={title} maxLength={node.maxLength} onChange={(e) => onChange(e.target.value || undefined)} />
         {hint && <span className="muted small">{hint}</span>}
-      </label>
+        {err}
+      </div>
     );
   }
 

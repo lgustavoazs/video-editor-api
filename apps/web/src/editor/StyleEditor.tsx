@@ -4,8 +4,9 @@ import { PLATFORM_LABELS } from "../lib.ts";
 import { imageSize } from "../media.ts";
 import { InstantPreview, type SamplePhoto } from "./InstantPreview.tsx";
 import { FiltersEditor, TransitionsEditor } from "./ListEditors.tsx";
-import { SchemaField } from "./SchemaField.tsx";
-import { BLOCK_TITLES, BLOCKS, exportPreset, slugify, type Json, type Preset } from "./schemaUtil.ts";
+import { FieldError, FieldErrors, SchemaField } from "./SchemaField.tsx";
+import { BLOCK_TITLES, BLOCKS, canonical, exportPreset, slugify, type Json, type Preset } from "./schemaUtil.ts";
+import { TimingSimulator } from "./TimingSimulator.tsx";
 
 const BASE_ID = "limpo";
 const SAMPLE_SECONDS = 10;
@@ -13,6 +14,18 @@ const MAX_SAMPLE_PHOTOS = 6;
 
 interface LocalPhoto extends SamplePhoto {
   file: File;
+}
+
+interface FieldProblem {
+  path: string;
+  field: string;
+  message: string;
+}
+
+interface Validation {
+  state: "checking" | "ok" | "error";
+  message?: string;
+  fields?: FieldProblem[];
 }
 
 /** Editor visual de estilos (Fase 3B). Não grava no servidor: exporta o JSON. */
@@ -23,9 +36,12 @@ export function StyleEditor() {
   const [platforms, setPlatforms] = useState<Platform[]>([]);
   const [base, setBase] = useState<Preset | null>(null);
   const [current, setCurrent] = useState<Preset | null>(null);
+  /** Estilo como foi aberto (ou importado, ou criado): referência dos botões ↺. */
+  const [initial, setInitial] = useState<Preset | null>(null);
+  const [original, setOriginal] = useState(false);
   const [idEdited, setIdEdited] = useState(false);
   const [loadError, setLoadError] = useState("");
-  const [validation, setValidation] = useState<{ state: "checking" | "ok" | "error"; message?: string }>({ state: "ok" });
+  const [validation, setValidation] = useState<Validation>({ state: "ok" });
   const [platformId, setPlatformId] = useState("instagram_reels");
   const [photos, setPhotos] = useState<LocalPhoto[]>([]);
   const [logos, setLogos] = useState<{ brand?: File; partner?: File }>({});
@@ -41,7 +57,7 @@ export function StyleEditor() {
         setPresets(p);
         setPlatforms(pl);
         setBase(b);
-        setCurrent(newFrom(b, "Novo estilo"));
+        load(newFrom(b, "Novo estilo"));
       })
       .catch((err) => setLoadError(err instanceof ApiError ? err.message : "Falha ao carregar o editor."));
   }, []);
@@ -56,7 +72,13 @@ export function StyleEditor() {
       api
         .validatePreset(exported)
         .then(() => setValidation({ state: "ok" }))
-        .catch((err) => setValidation({ state: "error", message: err instanceof ApiError ? err.message : "Falha ao conferir." }));
+        .catch((err) =>
+          setValidation({
+            state: "error",
+            message: err instanceof ApiError ? err.message : "Falha ao conferir.",
+            fields: err instanceof ApiError && Array.isArray(err.details?.fields) ? (err.details.fields as FieldProblem[]) : undefined,
+          }),
+        );
     }, 500);
     return () => clearTimeout(timer);
   }, [exported]);
@@ -73,11 +95,23 @@ export function StyleEditor() {
     [logoUrls],
   );
 
+  const fieldErrors = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const f of validation.state === "error" ? (validation.fields ?? []) : []) map[f.path] = map[f.path] ? `${map[f.path]} ${f.message}` : f.message;
+    return map;
+  }, [validation]);
+
   if (loadError) return <section className="card"><p className="error">{loadError}</p></section>;
-  if (!schema || !current || !base || !exported) return <section className="card"><p className="muted">Carregando o editor…</p></section>;
+  if (!schema || !current || !base || !initial || !exported) return <section className="card"><p className="muted">Carregando o editor…</p></section>;
 
   const platform = platforms.find((p) => p.id === platformId) ?? platforms[0]!;
   const set = (key: string, value: Json) => setCurrent((c) => ({ ...c!, [key]: value }));
+
+  /** Troca o estilo em edição; o estado de agora vira a referência dos ↺. */
+  function load(p: Preset) {
+    setCurrent(p);
+    setInitial(structuredClone(p));
+  }
 
   function newFrom(p: Preset, name: string): Preset {
     setIdEdited(false);
@@ -88,7 +122,7 @@ export function StyleEditor() {
   async function open(id: string) {
     try {
       const p = await api.preset(id);
-      setCurrent(p);
+      load(p);
       setIdEdited(true);
       setSample({});
     } catch (err) {
@@ -100,7 +134,7 @@ export function StyleEditor() {
     try {
       const json = JSON.parse(await file.text());
       const { preset } = await api.validatePreset(json);
-      setCurrent(preset);
+      load(preset);
       setIdEdited(true);
       setSample({});
     } catch (err) {
@@ -197,6 +231,7 @@ export function StyleEditor() {
   const nSample = photos.length ? photosForSample() : 0;
 
   return (
+    <FieldErrors.Provider value={fieldErrors}>
     <div className="editor">
       <p className="desktop-only-note card">O editor de estilos foi feito para tela de computador. No celular, use a aba Novo vídeo.</p>
       <div className="editor-grid">
@@ -214,8 +249,8 @@ export function StyleEditor() {
                   ))}
                 </select>
               </label>
-              <button onClick={() => setCurrent(newFrom(base, "Novo estilo"))}>Novo (a partir do Limpo)</button>
-              <button onClick={() => setCurrent(newFrom(current, `${current.name} (cópia)`))}>Duplicar este</button>
+              <button onClick={() => load(newFrom(base, "Novo estilo"))}>Novo (a partir do Limpo)</button>
+              <button onClick={() => load(newFrom(current, `${current.name} (cópia)`))}>Duplicar este</button>
               <button onClick={() => importInput.current?.click()}>Importar JSON</button>
               <input
                 ref={importInput}
@@ -237,6 +272,7 @@ export function StyleEditor() {
                   maxLength={60}
                   onChange={(e) => setCurrent((c) => ({ ...c!, name: e.target.value, ...(idEdited ? {} : { id: slugify(e.target.value) }) }))}
                 />
+                <FieldError path="/name" />
               </label>
               <label className="grow">
                 Identificador (nome do arquivo)
@@ -248,6 +284,7 @@ export function StyleEditor() {
                     set("id", e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""));
                   }}
                 />
+                <FieldError path="/id" />
               </label>
               <label style={{ width: 110 }}>
                 Versão
@@ -265,23 +302,62 @@ export function StyleEditor() {
             )}
           </section>
 
-          {BLOCKS.map((key) => (
-            <details key={key} className="card group" open={key === "photo"}>
-              <summary>
-                <h2>{BLOCK_TITLES[key]}</h2>
-              </summary>
-              {key === "photo" ? (
-                <>
-                  <SchemaField name="photo" node={schema.properties.photo} value={current.photo} onChange={(v) => set("photo", v)} skip={photoSkip} flat />
-                  <FiltersEditor schema={schema} luts={luts} value={current.photo?.filters ?? []} onChange={(v) => set("photo", { ...current.photo, filters: v })} />
-                </>
-              ) : key === "transition" ? (
-                <TransitionsEditor node={schema.properties.transition} value={current.transition} onChange={(v) => set("transition", v)} />
-              ) : (
-                <SchemaField name={key} node={schema.properties[key]} value={current[key]} onChange={(v) => set(key, v)} flat />
-              )}
-            </details>
-          ))}
+          {BLOCKS.map((key) => {
+            const groupChanged = canonical(current[key] ?? null) !== canonical(initial[key] ?? null);
+            const groupErrors = Object.keys(fieldErrors).filter((p) => p === `/${key}` || p.startsWith(`/${key}/`)).length;
+            return (
+              <details key={key} className="card group" open={key === "photo"}>
+                <summary>
+                  <h2>{BLOCK_TITLES[key]}</h2>
+                  {groupErrors > 0 && <span className="tag error-tag">{groupErrors === 1 ? "1 ajuste pendente" : `${groupErrors} ajustes pendentes`}</span>}
+                  {groupChanged && <span className="tag">alterado</span>}
+                </summary>
+                {groupChanged && (
+                  <button className="link small undo-group" onClick={() => set(key, structuredClone(initial[key]))}>
+                    Desfazer as alterações deste grupo
+                  </button>
+                )}
+                {key === "photo" ? (
+                  <>
+                    <SchemaField
+                      name="photo"
+                      node={schema.properties.photo}
+                      path="/photo"
+                      value={current.photo}
+                      initial={initial.photo}
+                      hasInitial
+                      onChange={(v) => set("photo", v)}
+                      skip={photoSkip}
+                      flat
+                    />
+                    <FiltersEditor
+                      schema={schema}
+                      luts={luts}
+                      value={current.photo?.filters ?? []}
+                      initial={initial.photo?.filters ?? []}
+                      onChange={(v) => set("photo", { ...current.photo, filters: v })}
+                    />
+                  </>
+                ) : key === "transition" ? (
+                  <TransitionsEditor node={schema.properties.transition} value={current.transition} initial={initial.transition} onChange={(v) => set("transition", v)} />
+                ) : (
+                  <>
+                    <SchemaField
+                      name={key}
+                      node={schema.properties[key]}
+                      path={`/${key}`}
+                      value={current[key]}
+                      initial={initial[key]}
+                      hasInitial
+                      onChange={(v) => set(key, v)}
+                      flat
+                    />
+                    {key === "timing" && <TimingSimulator preset={current} />}
+                  </>
+                )}
+              </details>
+            );
+          })}
         </div>
 
         <aside className="editor-side stack">
@@ -296,7 +372,20 @@ export function StyleEditor() {
                 ))}
               </select>
             </div>
-            <InstantPreview preset={current} platform={platform} photos={photos} logos={logoUrls} />
+            <InstantPreview preset={current} platform={platform} photos={photos} logos={logoUrls} original={original} />
+            <button
+              className="hold-original"
+              aria-pressed={original}
+              onPointerDown={() => setOriginal(true)}
+              onPointerUp={() => setOriginal(false)}
+              onPointerLeave={() => setOriginal(false)}
+              onPointerCancel={() => setOriginal(false)}
+              onKeyDown={(e) => (e.key === " " || e.key === "Enter") && setOriginal(true)}
+              onKeyUp={() => setOriginal(false)}
+              onContextMenu={(e) => e.preventDefault()}
+            >
+              {original ? "Mostrando sem filtros" : "Segure para ver o original"}
+            </button>
             <p className="muted small">Aproximada: serve para ajustar rápido. Para aprovar, use a amostra real.</p>
           </section>
 
@@ -387,9 +476,22 @@ export function StyleEditor() {
 
           <section className="card">
             <h2>Exportar</h2>
-            <p className={validation.state === "error" ? "error small" : "muted small"}>
-              {validation.state === "checking" ? "Conferindo…" : validation.state === "ok" ? "Estilo válido." : `Ajuste antes de exportar: ${validation.message}`}
-            </p>
+            {validation.state === "error" && validation.fields?.length ? (
+              <div className="error small">
+                <p>Ajuste antes de exportar (a mensagem também aparece junto do campo):</p>
+                <ul className="problems">
+                  {validation.fields.map((f) => (
+                    <li key={`${f.path}${f.message}`}>
+                      <strong>{f.field}:</strong> {f.message}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : (
+              <p className={validation.state === "error" ? "error small" : "muted small"}>
+                {validation.state === "checking" ? "Conferindo…" : validation.state === "ok" ? "Estilo válido." : `Ajuste antes de exportar: ${validation.message}`}
+              </p>
+            )}
             <div className="row wrap">
               <button className="primary" disabled={validation.state !== "ok"} onClick={download}>
                 Baixar {exported.id}.json
@@ -410,6 +512,7 @@ export function StyleEditor() {
         </aside>
       </div>
     </div>
+    </FieldErrors.Provider>
   );
 }
 

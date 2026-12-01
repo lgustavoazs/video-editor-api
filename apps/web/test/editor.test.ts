@@ -93,3 +93,81 @@ describe("prévia aproximada", () => {
     assert.deepEqual(look.sampleOnly, ["lut", "clarity"]);
   });
 });
+
+import { computeTiming } from "../../../packages/engine/src/timing.ts";
+import { changed, describeValue, durationFor, durationRange, fitSegment, timelineShape } from "../src/editor/schemaUtil.ts";
+
+describe("simulador de duração (mesma regra do motor)", () => {
+  const style = (branding: Record<string, unknown> | null = null) => ({
+    transition: { duration: 0.6 },
+    timing: { perPhotoMin: 1.5, perPhotoMax: 6 },
+    branding,
+  });
+  const engine = (preset: ReturnType<typeof style>, photos: number, seconds: number) => {
+    const s = timelineShape(preset, photos);
+    const cards: number[] = [];
+    const b = (preset.branding ?? {}) as Record<string, { duration: number; every?: number } | undefined>;
+    if (b.intro) cards.push(b.intro.duration);
+    for (let i = 0; i < Math.floor((photos - 1) / (b.between?.every ?? 3)) && b.between; i++) cards.push(b.between.duration);
+    if (b.outro) cards.push(b.outro.duration);
+    assert.equal(cards.length, s.cardCount);
+    return computeTiming({
+      photoCount: photos,
+      fps: 30,
+      transition: 0.6,
+      perPhotoMin: 1.5,
+      perPhotoMax: 6,
+      maxDuration: 180,
+      mode: "fixed",
+      requestedTotal: seconds,
+      cards,
+    });
+  };
+
+  test("sem cartões: tempo por foto igual ao do motor", () => {
+    const p = style();
+    const fit = fitSegment(p, 6, 20);
+    assert.equal(fit.kind, "ok");
+    const r = engine(p, 6, 20);
+    assert.ok(Math.abs((fit as { perPhoto: number }).perPhoto - r.visiblePerPhoto) < 0.05);
+  });
+
+  test("com cartões de abertura, entre itens e encerramento", () => {
+    const p = style({ intro: { duration: 2 }, outro: { duration: 2.5 }, between: { duration: 1.5, every: 3 } });
+    const fit = fitSegment(p, 10, 40);
+    assert.equal(fit.kind, "ok");
+    const r = engine(p, 10, 40);
+    assert.ok(Math.abs((fit as { perPhoto: number }).perPhoto - r.visiblePerPhoto) < 0.05, `${JSON.stringify(fit)} x ${r.visiblePerPhoto}`);
+    // a faixa bate com o motor nos dois extremos
+    const range = durationRange(p, 10);
+    assert.ok(Math.abs(engine(p, 10, range.min).visiblePerPhoto - 1.5) < 0.05);
+    assert.ok(Math.abs(engine(p, 10, range.max).visiblePerPhoto - 6) < 0.05);
+  });
+
+  test("trecho longo encurta o vídeo; curto recusa e diz quantas fotos cabem", () => {
+    const p = style();
+    const long = fitSegment(p, 3, 60);
+    assert.equal(long.kind, "shortened");
+    assert.ok(Math.abs((long as { total: number }).total - durationFor(p, 3, 6)) < 1e-9);
+    const short = fitSegment(p, 20, 15);
+    assert.equal(short.kind, "too_many");
+    const max = (short as { maxPhotos: number }).maxPhotos;
+    assert.doesNotThrow(() => engine(p, max, 15));
+    assert.throws(() => engine(p, max + 1, 15), /Fotos demais/);
+  });
+});
+
+describe("voltar ao valor inicial", () => {
+  test("ausente vale o padrão; objetos comparados sem ordem de chaves", () => {
+    assert.equal(changed(undefined, 0.3, 0.3), false);
+    assert.equal(changed(0.4, 0.3, 0.3), true);
+    assert.equal(changed({ a: 1, b: 2 }, { b: 2, a: 1 }), false);
+    assert.equal(changed(null, undefined), false);
+  });
+  test("descrição do valor para o ↺", () => {
+    assert.equal(describeValue(1.5), "1,5");
+    assert.equal(describeValue("cover"), "Cortar para preencher");
+    assert.equal(describeValue(null), "desligado");
+    assert.equal(describeValue(["fade", "wipeleft"]), "fade, wipeleft");
+  });
+});

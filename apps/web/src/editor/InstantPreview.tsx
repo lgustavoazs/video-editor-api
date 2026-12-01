@@ -14,6 +14,8 @@ interface Props {
   platform: Platform;
   photos: SamplePhoto[];
   logos: { brand?: string; partner?: string };
+  /** Mostra as fotos sem os filtros (botão "Ver original", para comparar). */
+  original?: boolean;
 }
 
 interface Segment {
@@ -63,7 +65,7 @@ function buildTimeline(preset: Preset, photos: SamplePhoto[]): Segment[] {
  * Prévia aproximada, desenhada pelo navegador: serve para ajustar rápido.
  * A referência para aprovar é a amostra real.
  */
-export function InstantPreview({ preset, platform, photos, logos }: Props) {
+export function InstantPreview({ preset, platform, photos, logos, original = false }: Props) {
   const grain = useGrainTexture();
   const [playing, setPlaying] = useState(true);
   const [samples, setSamples] = useState(true);
@@ -73,7 +75,7 @@ export function InstantPreview({ preset, platform, photos, logos }: Props) {
   const timeline = useMemo(() => buildTimeline(preset, photos), [preset, photos]);
   const total = timeline.reduce((s, x) => s + x.seconds, 0);
   const H = Math.round((FRAME_W * platform.height) / platform.width);
-  const look = approxLook(preset.photo?.filters);
+  const look = approxLook(original ? [] : preset.photo?.filters);
   const transition = Math.min(preset.transition?.duration ?? 0.5, 1.5);
 
   useEffect(() => {

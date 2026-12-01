@@ -15,7 +15,7 @@ Site/API que recebe N fotos (+ áudio opcional, com trecho escolhido) e devolve 
 
 - `packages/engine/src`:
   - `schema.ts`: JSON Schema dos presets (fonte única das faixas válidas; vai alimentar o editor visual).
-  - `preset.ts`: tipos, validação (Ajv, mensagens em português) e herança (`extends`, um nível).
+  - `preset.ts`: tipos, validação (Ajv) e herança (`extends`, um nível). `presetErrors.ts`: traduz cada erro para o nome do campo na tela (títulos do schema) e uma mensagem com a conta e como resolver.
   - `transitions.ts`: as 58 transições do xfade, rodízio e sorteio com semente; confere o que o FFmpeg instalado suporta.
   - `timing.ts`: trecho de áudio e duração proporcional, com cartões de logo.
   - `prepare.ts`: normalização de fotos (EXIF, enquadramento, foco), cartões e marca d'água, com sharp.
@@ -37,7 +37,7 @@ Site/API que recebe N fotos (+ áudio opcional, com trecho escolhido) e devolve 
   - `lib.ts`: funções puras testadas (montar o pedido, corte com foco, tempos, validação). A ordem do vídeo é a ordem de `items`.
   - `NewVideo.tsx` (tela principal), `ItemsPanel.tsx` (envio e ordem com dnd-kit), `ItemEditor.tsx` (foco e moldura do corte; trecho do clipe), `MusicPanel.tsx` (wavesurfer com região do trecho), `LogosPanel.tsx`, `JobView.tsx`, `MyVideos.tsx`.
   - `media.ts`: HEIC → JPEG com `heic-to/csp` (LGPL; carregado só quando aparece HEIC, em arquivo separado).
-  - `editor/` (Fase 3B): `StyleEditor.tsx` (aba Estilos), `SchemaField.tsx` (campo desenhado a partir do nó do schema: faixas, títulos e valores vêm de lá), `ListEditors.tsx` (filtros e transições), `InstantPreview.tsx` (prévia aproximada com CSS), `schemaUtil.ts` (funções puras testadas: exportar só os blocos diferentes do Limpo, filtros → CSS). Sem Ajv no navegador (a CSP bloqueia código gerado): a validação é `POST /v1/presets/validate`.
+  - `editor/` (Fase 3B): `StyleEditor.tsx` (aba Estilos), `SchemaField.tsx` (campo desenhado a partir do nó do schema: faixas, títulos e valores vêm de lá), `ListEditors.tsx` (filtros e transições), `InstantPreview.tsx` (prévia aproximada com CSS), `schemaUtil.ts` (funções puras testadas: exportar só os blocos diferentes do Limpo, filtros → CSS, simulador de duração conferido contra o motor, ↺). `TimingSimulator.tsx`. Erros de validação chegam por `details.fields` e aparecem junto do campo (contexto `FieldErrors`). Sem Ajv no navegador (a CSP bloqueia código gerado): a validação é `POST /v1/presets/validate`.
 - `audio/`: biblioteca de músicas (começa vazia; poucas faixas no repositório, só com licença para uso comercial).
 - `presets/`: um JSON por estilo; `limpo.json` é o neutro, base para os demais (`cinema`, `dinamico`, `retro-quente`, `preto-e-branco`, todos com `extends: limpo`). LUTs em `presets/luts/`. Cuidado com grão forte e transições de pontilhado (`dissolve`): multiplicam o tamanho do arquivo.
 - `assets/fonts`: fontes DejaVu (licença livre) para o texto renderizar igual em qualquer máquina.
@@ -67,7 +67,10 @@ Site/API que recebe N fotos (+ áudio opcional, com trecho escolhido) e devolve 
 2B. API: concluída (webhook, `/v1/previews`, biblioteca de áudio, OpenAPI pública em `/docs`).
 3A. Site: concluída (login, criar vídeo, progresso, Meus vídeos; celular).
 3A.1. Ajustes do site: concluída: perfil Instagram feed (4:5); estilos Cinema, Dinâmico, Retrô quente e Preto e branco; quadro + e soltar arquivos na posição; área exibida com zoom em fotos e clipes; início e fim da música.
-3B. Editor visual de estilos (esta): aba Estilos; controles pelo schema; prévia aproximada; amostra real por `/v1/previews` (liberada para a sessão do site); validação no servidor; exporta JSON (herda do Limpo). O editor não grava no servidor: o dono manda o JSON e ele entra em `presets/` por PR.
+3B. Editor visual de estilos: concluída: aba Estilos; controles pelo schema; prévia aproximada; amostra real por `/v1/previews` (liberada para a sessão do site); validação no servidor; exporta JSON (herda do Limpo). O editor não grava no servidor: o dono manda o JSON e ele entra em `presets/` por PR.
+3C. Editor mais claro (esta): explicação e simulador do tempo; mensagens de erro com nome do campo, conta e solução (`presetErrors.ts`, `details.fields`), junto do campo no editor; filtros explicados no schema e "Ver original"; ↺ por campo e desfazer por grupo.
+3D. Logos e cartões (próxima, escopo combinado): cartão entre itens com efeitos ("Cartão", "Logo sobre a passagem", "Logo sobre fundo desfocado"), papel "alternar", duração a partir de 0,6 s nos efeitos novos; duas marcas d'água; logo secundária nos cartões; legenda do cartão trocável por vídeo; transição de entrada e de saída próprias em cada cartão; vídeo de cada transição no seletor. "Logo sobre a passagem" conta como transição longa.
+3E. Ritmo da música (depois da 3D): batidas detectadas no trecho, troca a cada 1, 2 ou 4 batidas, volta à divisão igual sem batida clara; precisa de músicas reais do dono.
 ★ Presets por nicho (ficou para o final, por decisão do dono): ficha, amostras e aprovação, já com o editor visual.
 V1.2 (ideia registrada): modelos de composição em camadas; olho de peixe, dupla exposição, restauração.
 

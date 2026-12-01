@@ -41,7 +41,7 @@ import { checkFile, discard, receiveUpload } from "./upload.js";
 import { checkCallbackUrl, WebhookSender } from "./webhook.js";
 
 const run = promisify(execFile);
-export const API_VERSION = "3B";
+export const API_VERSION = "3C";
 /** Pré-visualização: metade da resolução da plataforma e no máximo 10 s. */
 export const PREVIEW_SCALE = 0.5;
 export const PREVIEW_MAX_SECONDS = 10;

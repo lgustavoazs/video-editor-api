@@ -1,5 +1,6 @@
 export { EngineError } from "./errors.js";
 export { presetSchema } from "./schema.js";
+export { explainErrors, fieldLabel, fmtNumber, type PresetFieldError } from "./presetErrors.js";
 export {
   loadPreset,
   mergePreset,

@@ -894,3 +894,75 @@ pre.json {
 video.sample-video {
   max-height: 480px;
 }
+
+/* ---- Fase 3C: erros junto do campo, ↺, simulador ---- */
+.field-error {
+  display: block;
+  color: var(--danger);
+  margin-top: 2px;
+}
+.field.has-error input[type="number"],
+.field.has-error select,
+.field.has-error input:not([type]) {
+  border-color: var(--danger);
+}
+.icon.reset {
+  min-width: 26px;
+  min-height: 26px;
+  padding: 0 6px;
+  margin-left: 6px;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--accent);
+  font-size: 0.9rem;
+  line-height: 1;
+  vertical-align: middle;
+}
+.icon.reset:hover {
+  border-color: var(--accent);
+}
+.group summary .tag {
+  margin-left: 8px;
+}
+.tag.error-tag {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+.undo-group {
+  display: block;
+  margin-bottom: 6px;
+}
+.filter-desc {
+  margin: 2px 0 6px;
+}
+.hold-original {
+  width: 100%;
+  margin-top: 8px;
+  user-select: none;
+  touch-action: none;
+}
+.hold-original[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.problems {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+.problems li {
+  margin-bottom: 4px;
+}
+.sim-results {
+  margin: 8px 0;
+  padding-left: 18px;
+}
+.sim-results li {
+  margin-bottom: 6px;
+}
+.fields > .field.has-error {
+  grid-column: 1 / -1;
+}
+.fields > .field.has-error .range-row {
+  max-width: 420px;
+}
