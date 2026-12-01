@@ -46,8 +46,8 @@ test("preset mínimo recebe os padrões do schema", () => {
 
 test("valores fora da faixa, filtros e transições desconhecidos são rejeitados em português", () => {
   const range = invalid({ ...minimal, transition: { type: "fade", duration: 99 } });
-  assert.match(range.message, /\/transition\/duration/);
-  assert.match(range.message, /deve ser <= 3/);
+  assert.match(range.message, /Transição › Duração \(s\): deve ficar entre 0 e 3; está em 99/);
+  assert.deepEqual((range.details.fields as { path: string }[]).map((f) => f.path), ["/transition/duration"]);
   invalid({ ...minimal, photo: { filters: [{ type: "glitch" }] } });
   invalid({ ...minimal, transition: { type: "teletransporte", duration: 0.5 } });
   invalid({ ...minimal, transition: { type: "fade", types: ["fade"], duration: 0.5 } });
@@ -115,4 +115,31 @@ test("rodízio percorre a lista; sorteio é determinístico e não repete em seq
   assert.notDeepEqual(a, c);
   assert.ok(a.every((t, i) => i === 0 || t !== a[i - 1]));
   assert.equal(new Set(a).size, 3);
+});
+
+test("mensagens com o nome do campo, a conta e como resolver", () => {
+  const card = invalid({ ...minimal, transition: { type: "fade", duration: 0.6 }, branding: { between: { role: "brand", duration: 1.2 } } });
+  const fields = card.details.fields as { path: string; field: string; message: string }[];
+  assert.equal(fields[0]!.path, "/branding/between/duration");
+  assert.equal(fields[0]!.field, "Logos › Cartão entre itens › Duração (s)");
+  assert.match(fields[0]!.message, /está em 1,2 s, mas precisa de pelo menos 1,5 s/);
+  assert.match(fields[0]!.message, /Aumente a duração do cartão para 1,5 s/);
+
+  const order = invalid({ ...minimal, timing: { perPhotoMin: 5, perPhotoMax: 2 } });
+  assert.match(order.message, /Ritmo › Mínimo por foto \(s\): está em 5 s, maior que o máximo por foto \(2 s\)/);
+
+  const many = invalid({
+    ...minimal,
+    id: "Com Espaço",
+    photo: { filters: [{ type: "grain", amount: 300 }, { type: "glitch" }], background: { color: "azul" } },
+  });
+  const byPath = Object.fromEntries((many.details.fields as { path: string; message: string }[]).map((f) => [f.path, f.message]));
+  assert.match(byPath["/id"]!, /letras minúsculas/);
+  assert.match(byPath["/photo/filters/0/amount"]!, /entre 0 e 100; está em 300/);
+  assert.match(byPath["/photo/filters/1"]!, /"glitch" não existe/);
+  assert.match(byPath["/photo/background/color"]!, /#rrggbb/);
+  assert.match(many.message, /Foto e clipe › Filtros › 1º: Grão de filme › Quantidade/);
+
+  const choice = invalid({ ...minimal, transition: { duration: 0.5 } });
+  assert.deepEqual(choice.details.errors, ['Transição: informe "type" (uma transição) ou "types" (uma lista de transições)']);
 });

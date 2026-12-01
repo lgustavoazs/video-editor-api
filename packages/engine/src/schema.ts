@@ -34,9 +34,16 @@ const card = (extra: Record<string, unknown> = {}) => ({
   },
 });
 
-const filter = (type: string, title: string, properties: Record<string, unknown>, required: string[] = []) => ({
+const filter = (
+  type: string,
+  title: string,
+  description: string,
+  properties: Record<string, unknown>,
+  required: string[] = [],
+) => ({
   type: "object",
   title,
+  description,
   additionalProperties: false,
   required: ["type", ...required],
   properties: { type: { const: type }, ...properties },
@@ -54,11 +61,11 @@ export const presetSchema = {
   additionalProperties: false,
   required: ["id", "version", "name", "photo", "motion", "transition", "timing"],
   properties: {
-    id: { type: "string", pattern: "^[a-z0-9-]+$", maxLength: 40 },
-    version: { type: "integer", minimum: 1 },
-    name: { type: "string", minLength: 1, maxLength: 60 },
-    description: { type: "string", maxLength: 300 },
-    extends: { type: "string", pattern: "^[a-z0-9-]+$" },
+    id: { type: "string", pattern: "^[a-z0-9-]+$", maxLength: 40, title: "Identificador" },
+    version: { type: "integer", minimum: 1, title: "Versão" },
+    name: { type: "string", minLength: 1, maxLength: 60, title: "Nome" },
+    description: { type: "string", maxLength: 300, title: "Descrição" },
+    extends: { type: "string", pattern: "^[a-z0-9-]+$", title: "Herda de" },
 
     photo: {
       type: "object",
@@ -96,17 +103,27 @@ export const presetSchema = {
             required: ["type"],
             discriminator: { propertyName: "type" },
             oneOf: [
-              filter("color", "Cor", {
-                brightness: { type: "number", minimum: -1, maximum: 1, default: 0, title: "Brilho" },
-                contrast: { type: "number", minimum: 0, maximum: 2, default: 1, title: "Contraste" },
-                saturation: { type: "number", minimum: 0, maximum: 3, default: 1, title: "Saturação" },
+              filter("color", "Cor", "Ajustes básicos da imagem. Costuma vir antes dos outros filtros.", {
+                brightness: {
+                  type: "number", minimum: -1, maximum: 1, default: 0, title: "Brilho",
+                  description: "0 mantém. Positivo clareia a imagem inteira (0,05 já ajuda fotos escuras); negativo escurece. Valores altos lavam as cores.",
+                },
+                contrast: {
+                  type: "number", minimum: 0, maximum: 2, default: 1, title: "Contraste",
+                  description: "1 mantém. Acima de 1 deixa os claros mais claros e os escuros mais escuros (1,1 a 1,2 dá força); abaixo de 1 a imagem fica suave, meio apagada.",
+                },
+                saturation: {
+                  type: "number", minimum: 0, maximum: 3, default: 1, title: "Saturação",
+                  description: "1 mantém. Acima de 1 as cores ficam mais vivas (1,2 para comida e natureza); abaixo de 1 elas se apagam; 0 é preto e branco.",
+                },
                 temperature: {
                   type: "number", minimum: -1, maximum: 1, default: 0, title: "Temperatura",
-                  description: "Negativo esfria, positivo esquenta",
+                  description: "0 mantém. Positivo esquenta (amarelado), bom para pôr do sol e clima aconchegante; negativo esfria (azulado), bom para clima noturno ou corporativo.",
                 },
               }),
-              filter("curves", "Curvas", {
+              filter("curves", "Curvas", "Curvas de tom prontas, que mudam o caráter da imagem de uma vez (ex.: Vintage desbota e esquenta os tons).", {
                 preset: {
+                  title: "Curva",
                   type: "string",
                   enum: [
                     "vintage", "cross_process", "darker", "lighter", "increase_contrast",
@@ -114,29 +131,50 @@ export const presetSchema = {
                   ],
                 },
               }, ["preset"]),
-              filter("grayscale", "Preto e branco", {
-                amount: { type: "number", minimum: 0, maximum: 1, default: 1, title: "Intensidade" },
+              filter("grayscale", "Preto e branco", "Tira as cores da imagem.", {
+                amount: {
+                  type: "number", minimum: 0, maximum: 1, default: 1, title: "Intensidade",
+                  description: "1 é preto e branco total; 0,5 deixa metade das cores, um visual desbotado.",
+                },
               }),
-              filter("sepia", "Sépia", {
-                amount: { type: "number", minimum: 0, maximum: 1, default: 1, title: "Intensidade" },
+              filter("sepia", "Sépia", "Tom marrom de fotografia antiga.", {
+                amount: {
+                  type: "number", minimum: 0, maximum: 1, default: 1, title: "Intensidade",
+                  description: "1 é sépia total; 0,2 a 0,4 dá só um toque envelhecido.",
+                },
               }),
-              filter("lut", "LUT (.cube)", {
+              filter("lut", "LUT (.cube)", "Arquivo de gradação de cor, como os usados em editores profissionais: reproduz um visual pronto com fidelidade.", {
                 file: { type: "string", pattern: "^[a-z0-9-]+\\.cube$", title: "Arquivo em presets/luts" },
               }, ["file"]),
-              filter("vignette", "Vinheta", {
-                strength: { type: "number", minimum: 0, maximum: 1, default: 0.3, title: "Força" },
+              filter("vignette", "Vinheta", "Escurece as bordas e leva o olhar para o centro da imagem.", {
+                strength: {
+                  type: "number", minimum: 0, maximum: 1, default: 0.3, title: "Força",
+                  description: "0,2 a 0,3 é discreto; acima de 0,6 as bordas ficam bem escuras.",
+                },
               }),
-              filter("grain", "Grão de filme", {
-                amount: { type: "number", minimum: 0, maximum: 100, default: 10, title: "Quantidade" },
+              filter("grain", "Grão de filme", "Granulado de filme fotográfico: dá textura e clima analógico.", {
+                amount: {
+                  type: "number", minimum: 0, maximum: 100, default: 10, title: "Quantidade",
+                  description: "5 a 10 é sutil; acima de 20 fica marcante. Grão forte aumenta muito o tamanho do vídeo.",
+                },
               }),
-              filter("blur", "Desfoque", {
-                radius: { type: "number", minimum: 0, maximum: 50, default: 4, title: "Raio" },
+              filter("blur", "Desfoque", "Desfoca a imagem inteira. Use pouco, para um clima de sonho.", {
+                radius: {
+                  type: "number", minimum: 0, maximum: 50, default: 4, title: "Raio",
+                  description: "Em pixels do vídeo. 1 a 3 suaviza; acima de 10 a foto deixa de ser reconhecível.",
+                },
               }),
-              filter("sharpen", "Nitidez", {
-                amount: { type: "number", minimum: 0, maximum: 2, default: 0.6, title: "Quantidade" },
+              filter("sharpen", "Nitidez", "Realça os contornos; ajuda fotos levemente fora de foco.", {
+                amount: {
+                  type: "number", minimum: 0, maximum: 2, default: 0.6, title: "Quantidade",
+                  description: "0,3 a 0,8 é natural; acima de 1,5 aparecem halos e ruído.",
+                },
               }),
-              filter("clarity", "Clareza (contraste local)", {
-                amount: { type: "number", minimum: 0, maximum: 2, default: 0.5, title: "Quantidade" },
+              filter("clarity", "Clareza (contraste local)", "Realça a textura e os detalhes (pele, tecido, folhas) sem mudar as cores.", {
+                amount: {
+                  type: "number", minimum: 0, maximum: 2, default: 0.5, title: "Quantidade",
+                  description: "0,3 a 0,6 é natural; valores altos ficam artificiais.",
+                },
               }),
             ],
           },
@@ -187,11 +225,19 @@ export const presetSchema = {
     timing: {
       type: "object",
       title: "Ritmo",
+      description:
+        "A duração do vídeo vem do pedido: o trecho escolhido da música ou, sem música, a duração informada. O estilo define quanto tempo cada foto pode ficar na tela.",
       additionalProperties: false,
       required: ["perPhotoMin", "perPhotoMax"],
       properties: {
-        perPhotoMin: { type: "number", minimum: 0.2, maximum: 60, title: "Mínimo por foto (s)" },
-        perPhotoMax: { type: "number", minimum: 0.2, maximum: 60, title: "Máximo por foto (s)" },
+        perPhotoMin: {
+          type: "number", minimum: 0.2, maximum: 60, title: "Mínimo por foto (s)",
+          description: "Menor tempo de cada foto na tela. Com fotos demais para a duração, o pedido é recusado e a mensagem diz quantas cabem.",
+        },
+        perPhotoMax: {
+          type: "number", minimum: 0.2, maximum: 60, title: "Máximo por foto (s)",
+          description: "Maior tempo de cada foto na tela. Com poucas fotos para a duração, o vídeo fica mais curto (com aviso) para não passar deste tempo.",
+        },
       },
     },
 
@@ -213,7 +259,8 @@ export const presetSchema = {
 
     letterbox: {
       type: "number", minimum: 0, maximum: 0.25, default: 0, title: "Barras de cinema",
-      description: "Altura de cada barra, como fração da altura do quadro",
+      description:
+        "Faixas pretas em cima e embaixo, como num filme de cinema em tela larga. O valor é a altura de cada faixa, como fração da altura do quadro (0,08 é discreto). Num vídeo em pé, elas cobrem parte da foto.",
     },
 
     text: {

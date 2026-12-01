@@ -2,7 +2,7 @@
 
 Site/API que aplica efeitos em fotos (sem IA, com presets JSON fixos) e gera vídeos curtos com áudio para Instagram, Facebook, TikTok e YouTube Shorts.
 
-**Estado atual: Fase 3B (editor de estilos).** O motor renderiza fotos e clipes com todos os efeitos do catálogo, logos, texto e trecho de áudio. A API recebe os arquivos, enfileira, avisa por webhook e devolve o vídeo, com documentação em `/docs`. O site, em `/app`, cria vídeos pelo navegador (computador ou celular). Na aba Estilos, um editor visual cria e ajusta presets, com prévia rápida e amostra real.
+**Estado atual: Fase 3C (editor de estilos mais claro).** O motor renderiza fotos e clipes com todos os efeitos do catálogo, logos, texto e trecho de áudio. A API recebe os arquivos, enfileira, avisa por webhook e devolve o vídeo, com documentação em `/docs`. O site, em `/app`, cria vídeos pelo navegador (computador ou celular). Na aba Estilos, um editor visual cria e ajusta presets, com prévia rápida, amostra real, explicações em cada controle e simulador de duração.
 
 ## Estrutura
 
@@ -124,7 +124,10 @@ Tela **Estilos** (editor de presets, só no computador):
 - Controles gerados a partir do schema dos presets (mesmas faixas do motor): enquadramento, filtros (adicionar, reordenar, remover), movimento, transições, ritmo, barras de cinema, música, título e legendas, logos.
 - **Prévia rápida** no navegador, com as suas fotos de exemplo: cor, P&B, sépia, desfoque, temperatura, vinheta, grão, barras, movimento, textos, marca d'água e cartões. É aproximada; LUT, curvas, nitidez, clareza e o desenho de cada transição só aparecem na amostra real.
 - **Amostra real**: vídeo de 10 s em metade da resolução, gerado pelo motor com o estilo em edição (fotos, logos e música de exemplo).
-- O estilo é conferido no servidor a cada mudança. **Exportar** baixa o JSON, que herda do Limpo e traz só o que mudou. O editor não grava no servidor: para o estilo aparecer no site, o arquivo entra em `presets/` por pull request.
+- Cada filtro e ajuste tem uma explicação com exemplo de uso. Na prévia, **Segure para ver o original** mostra as fotos sem filtros, para comparar.
+- **↺** ao lado de um campo alterado volta ao valor de quando o estilo foi aberto (duplo clique no slider faz o mesmo); cada grupo tem **Desfazer as alterações deste grupo**.
+- **Ritmo**: o estilo não define a duração do vídeo; ela vem do trecho da música (ou da duração informada, sem música). O estilo define quanto tempo cada foto pode ficar na tela. O **simulador de duração** mostra, com a regra do motor, a faixa de duração para N fotos e o que acontece num trecho de X segundos.
+- O estilo é conferido no servidor a cada mudança; um problema aparece junto do campo, com o nome do campo, a conta e como resolver. **Exportar** baixa o JSON, que herda do Limpo e traz só o que mudou. O editor não grava no servidor: para o estilo aparecer no site, o arquivo entra em `presets/` por pull request.
 
 Desenvolvimento: `npm run api` (porta 3000) e, em outro terminal, `npm run dev -w @video-editor/web` (o Vite repassa `/v1` para a API).
 
@@ -186,7 +189,7 @@ curl -X POST https://SEU-DOMINIO/v1/videos -H "Authorization: Bearer vea_..." \
 - `overrides` aceita só: `transition` (`type`/`types`, `order`, `seed`, `duration`), `audio` (`volume`, `fadeIn`, `fadeOut`, `clipDucking`) e `photo.fit`. As faixas são as do schema do preset.
 - Limites: foto 15 MB, clipe 200 MB, áudio 20 MB, logo 5 MB, pedido 500 MB, até 30 itens (10 clipes). Fila de até 20 pedidos; um render por vez.
 - Fotos HEIC (padrão do iPhone) ainda não são aceitas: erro `415` pedindo JPEG ou PNG.
-- Erros têm sempre o formato `{"error": {"code", "message", "details"}}`. Regras do motor (fotos demais, trecho fora do áudio...) voltam como `422` **na hora**, antes de entrar na fila.
+- Erros têm sempre o formato `{"error": {"code", "message", "details"}}`. Estilo inválido (`invalid_preset`) traz em `details.fields` um item por problema: `path` (caminho JSON), `field` (nome do campo no editor) e `message`. Regras do motor (fotos demais, trecho fora do áudio...) voltam como `422` **na hora**, antes de entrar na fila.
 - O vídeo fica disponível por 24 h; as entradas são apagadas assim que o render termina.
 - Música da biblioteca no lugar do arquivo: `"audio": {"libraryId": "piano-01"}` ou `"audio": {"mood": "calmo", "seed": 7}`. Sem `seed`, o servidor sorteia e devolve a semente em `audioTrack`, para repetir a escolha.
 

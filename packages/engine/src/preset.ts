@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { Ajv, type ErrorObject } from "ajv";
 import { EngineError } from "./errors.js";
+import { describeErrors, explainErrors, fieldLabel, fmtNumber, type PresetFieldError } from "./presetErrors.js";
 import { presetSchema } from "./schema.js";
 import type { TransitionConfig, TransitionName } from "./transitions.js";
 
@@ -113,22 +114,28 @@ export function mergePreset(parent: unknown, child: unknown): unknown {
   return out;
 }
 
+/** Tempo mínimo (s) com a logo parada num cartão, entre a transição de entrada e a de saída. */
+export const CARD_HOLD = 0.3;
+
+/** Erro de preset com a lista de campos (o editor mostra cada mensagem junto do campo). */
+function invalid(fields: PresetFieldError[]): EngineError {
+  return new EngineError("invalid_preset", describeErrors(fields), {
+    errors: fields.map((f) => `${f.field}: ${f.message}`),
+    fields,
+  });
+}
+
 /** Valida contra o JSON Schema, aplica os padrões e normaliza. */
 export function parsePreset(raw: unknown): Preset {
   const data = structuredClone(raw) as Record<string, unknown>;
   if (isPlainObject(data)) delete data.extends;
 
   if (!validate(data)) {
-    localizePtBr(validate.errors);
-    const errors = (validate.errors ?? [])
-      // erros genéricos de oneOf/anyOf só repetem os específicos
-      .filter((e) => !["oneOf", "anyOf", "if"].includes(e.keyword) || validate.errors!.length === 1)
-      .map((e) => {
-        const extra = e.keyword === "additionalProperties" ? ` ("${e.params.additionalProperty as string}")` : "";
-        return `${e.instancePath || "/"}: ${e.message ?? "inválido"}${extra}`;
-      });
-    const unique = [...new Set(errors)];
-    throw new EngineError("invalid_preset", `Preset inválido:\n  - ${unique.join("\n  - ")}`, { errors: unique });
+    // useDefaults já preencheu os padrões em "data"; os valores do erro vêm do original.
+    const errors = structuredClone(validate.errors ?? []);
+    localizePtBr(errors);
+    const fields = explainErrors(errors, raw, (e) => e.message ?? "inválido");
+    throw invalid(fields.length ? fields : [{ path: "/", field: "Estilo", message: "inválido" }]);
   }
 
   const p = data as unknown as Preset & {
@@ -136,9 +143,9 @@ export function parsePreset(raw: unknown): Preset {
   };
   const { type, types, ...rest } = p.transition;
   if (type !== undefined && types !== undefined) {
-    throw new EngineError("invalid_preset", 'Preset inválido:\n  - /transition: use "type" ou "types", não os dois', {
-      errors: ['/transition: use "type" ou "types", não os dois'],
-    });
+    throw invalid([
+      { path: "/transition", field: "Transição", message: 'use "type" (uma transição) ou "types" (uma lista), não os dois' },
+    ]);
   }
   p.transition = {
     ...rest,
@@ -147,20 +154,32 @@ export function parsePreset(raw: unknown): Preset {
     seed: rest.seed ?? 1,
   };
 
-  const fail = (msg: string): never => {
-    throw new EngineError("invalid_preset", `Preset inválido:\n  - ${msg}`, { errors: [msg] });
-  };
+  const problems: PresetFieldError[] = [];
+  const add = (path: string, message: string) => problems.push({ path, field: fieldLabel(path, raw), message });
+  const s = (v: number) => `${fmtNumber(v)} s`;
   if (p.timing.perPhotoMin > p.timing.perPhotoMax) {
-    fail("/timing: perPhotoMin não pode ser maior que perPhotoMax");
+    add(
+      "/timing/perPhotoMin",
+      `está em ${s(p.timing.perPhotoMin)}, maior que o máximo por foto (${s(p.timing.perPhotoMax)}). ` +
+        "O mínimo precisa ser menor ou igual ao máximo.",
+    );
   }
   const b = p.branding;
   if (b) {
+    const t = p.transition.duration;
+    const needed = Math.round((2 * t + CARD_HOLD) * 1000) / 1000;
     for (const [name, c] of [["intro", b.intro], ["outro", b.outro], ["between", b.between]] as const) {
-      if (c && c.duration < 2 * p.transition.duration + 0.3) {
-        fail(`/branding/${name}/duration: deve ser maior que duas vezes a duração da transição + 0,3 s`);
+      if (c && c.duration < needed - 1e-9) {
+        add(
+          `/branding/${name}/duration`,
+          `está em ${s(c.duration)}, mas precisa de pelo menos ${s(needed)}. O cartão entra com uma transição de ${s(t)} ` +
+            `e sai com outra de ${s(t)}, definidas em "${fieldLabel("/transition/duration", raw)}"; além disso, a logo fica parada por ${s(CARD_HOLD)}. ` +
+            `Aumente a duração do cartão para ${s(needed)} ou mais, ou diminua a duração das transições.`,
+        );
       }
     }
   }
+  if (problems.length) throw invalid(problems);
   return p;
 }
 

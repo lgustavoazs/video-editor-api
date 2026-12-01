@@ -266,7 +266,10 @@ describe("editor de estilos (Fase 3B)", () => {
     });
     assert.equal(bad.statusCode, 422);
     assert.equal(bad.json().error.code, "invalid_preset");
-    assert.match(bad.json().error.message, /letterbox/);
+    assert.match(bad.json().error.message, /Barras de cinema: deve ficar entre 0 e 0,25; está em 0,9/);
+    assert.deepEqual(bad.json().error.details.fields, [
+      { path: "/letterbox", field: "Barras de cinema", message: "deve ficar entre 0 e 0,25; está em 0,9" },
+    ]);
     const missing = await api.app.inject({ method: "POST", url: "/v1/presets/validate", headers: { cookie }, payload: { extends: "nao-existe", id: "x", version: 1, name: "X" } });
     assert.equal(missing.statusCode, 422);
   });
