@@ -13,6 +13,7 @@ export interface StoredRequest {
   audio?: { file: string; start?: number | string; end?: number | string; duration?: number | string; loop?: boolean };
   logos?: { role: "brand" | "partner"; file: string }[];
   title?: string;
+  cardCaptions?: { intro?: string; outro?: string; between?: string };
   /** Pré-visualização: fração da resolução da plataforma (ex.: 0,5 = 540x960). */
   scale?: number;
   encode?: { x264Preset?: string; crf?: number };

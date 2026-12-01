@@ -13,10 +13,18 @@ import {
   type BenchStats,
   type ClipInfo,
 } from "./ffmpeg.js";
-import { buildFiltergraph, panDirection, zoomRange, type Segment } from "./filtergraph.js";
+import {
+  buildFiltergraph,
+  panDirection,
+  segmentStarts,
+  zoomRange,
+  type LogoEffect,
+  type Segment,
+  type WatermarkLayer,
+} from "./filtergraph.js";
 import type { PlatformProfile } from "./platforms.js";
 import { coverLoss, prepareCard, preparePhoto, prepareWatermark, resolveFit, type Focus } from "./prepare.js";
-import type { CardConfig, LogoRole, Preset } from "./preset.js";
+import { cardTransitionOf, type BetweenConfig, type CardConfig, type LogoRole, type Preset, type WatermarkConfig } from "./preset.js";
 import {
   charsPerLine,
   cleanText,
@@ -25,8 +33,8 @@ import {
   wrapText,
   type TextLayout,
 } from "./text.js";
-import { computeTiming, resolveAudioSegment, type AudioSegmentInput, type TimingResult } from "./timing.js";
-import { assertTransitionsSupported, pickTransitions } from "./transitions.js";
+import { computeTiming, resolveAudioSegment, type AudioSegmentInput, type SegmentKind, type TimingResult } from "./timing.js";
+import { assertTransitionsSupported, pickTransitions, type TransitionName } from "./transitions.js";
 
 export const MAX_ITEMS = 30;
 /** Aproximação máxima do enquadramento de um item. */
@@ -59,6 +67,8 @@ export interface PlanRequest {
   timing: { mode: "audio" | "fixed"; total?: number };
   audio?: { file: string } & AudioSegmentInput;
   logos?: { role: LogoRole; file: string }[];
+  /** Troca o texto dos cartões de logo neste vídeo ("" tira o texto). */
+  cardCaptions?: Partial<Record<CardSlot, string>>;
   title?: string;
   /** Pastas de recursos do motor. */
   assets: { lutsDir: string; fontsDir: string };
@@ -150,44 +160,163 @@ function validateRequest(req: PlanRequest): void {
   if (req.title !== undefined && cleanText(req.title).length > MAX_TITLE_LENGTH) {
     throw new EngineError("text_too_long", `title: máximo de ${MAX_TITLE_LENGTH} caracteres`);
   }
+  for (const [slot, text] of Object.entries(req.cardCaptions ?? {})) {
+    if (!["intro", "outro", "between"].includes(slot) || typeof text !== "string") {
+      throw new EngineError("invalid_item", 'cardCaptions: use "intro", "outro" ou "between", com texto');
+    }
+    if (cleanText(text).length > MAX_CARD_CAPTION_LENGTH) {
+      throw new EngineError("text_too_long", `cardCaptions.${slot}: máximo de ${MAX_CARD_CAPTION_LENGTH} caracteres`);
+    }
+  }
   const roles = (req.logos ?? []).map((l) => l.role);
   if (roles.length > 2 || new Set(roles).size !== roles.length) {
     throw new EngineError("invalid_logos", "Envie no máximo uma logo por papel (brand e partner)");
   }
 }
 
+export type CardSlot = "intro" | "between" | "outro";
+
+/** Texto de cartão: o mesmo limite do campo no preset. */
+export const MAX_CARD_CAPTION_LENGTH = 60;
+
+/** Cartão de logo na linha do tempo, com a logo já escolhida. */
 interface PlannedCard {
-  slot: "intro" | "between" | "outro";
+  kind: "card";
+  slot: CardSlot;
   config: CardConfig;
   logoFile: string;
+  secondaryFile?: string;
+  caption: string;
 }
 
-/** Define quais cartões de logo entram, conforme o preset e as logos recebidas. */
-function planCards(
-  preset: Preset,
-  logos: Map<LogoRole, string>,
-  itemCount: number,
-  warnings: string[],
-): { intro?: PlannedCard; between?: PlannedCard & { every: number; count: number }; outro?: PlannedCard } {
+type TimelineEntry = PlannedCard | { kind: "item"; index: number };
+
+/** Passagem entre dois segmentos: tipo fixo (cartões, efeito de logo) ou null (segue o rodízio do preset). */
+interface PlannedPassage {
+  type: TransitionName | null;
+  duration: number;
+}
+
+/** Efeito de logo sobre a foto, ancorado no segmento que começa na passagem `passage`. */
+interface PlannedEffect {
+  kind: "overlay" | "blurred";
+  passage: number;
+  length: number;
+  logoFile: string;
+  config: BetweenConfig;
+}
+
+interface PlannedTimeline {
+  entries: TimelineEntry[];
+  passages: PlannedPassage[];
+  effects: PlannedEffect[];
+  /** Duração mínima (s) de cada segmento além das passagens (efeito "blurred"). */
+  minSeconds: number[];
+}
+
+/**
+ * Monta a linha do tempo: abertura, itens (com cartões ou efeitos de logo a cada N itens)
+ * e encerramento, com a transição de cada passagem. Logos pedidas e não enviadas
+ * são ignoradas, com aviso.
+ */
+function planTimeline(req: PlanRequest, logos: Map<LogoRole, string>, warnings: string[]): PlannedTimeline {
+  const { preset } = req;
+  const t = preset.transition.duration;
   const b = preset.branding;
-  if (!b) return {};
-  const plan = (slot: PlannedCard["slot"], config: CardConfig | null): PlannedCard | undefined => {
+  const entries: TimelineEntry[] = [];
+  const passages: PlannedPassage[] = [];
+  const effects: PlannedEffect[] = [];
+  const captionOf = (slot: CardSlot, config: { caption?: string }) => {
+    const own = req.cardCaptions?.[slot];
+    return cleanText(own !== undefined ? own : (config.caption ?? ""));
+  };
+  const card = (slot: CardSlot, config: CardConfig | null | undefined): PlannedCard | undefined => {
     if (!config) return undefined;
     const logoFile = logos.get(config.role);
     if (!logoFile) {
       warnings.push(`O preset usa a logo "${config.role}" no cartão "${slot}", mas ela não foi enviada; o cartão foi ignorado.`);
       return undefined;
     }
-    return { slot, config, logoFile };
+    let secondaryFile: string | undefined;
+    if (config.secondary) {
+      secondaryFile = logos.get(config.secondary.role);
+      if (!secondaryFile) {
+        warnings.push(`O preset mostra a logo "${config.secondary.role}" em miniatura no cartão "${slot}", mas ela não foi enviada.`);
+      }
+    }
+    return { kind: "card", slot, config, logoFile, secondaryFile, caption: captionOf(slot, config) };
   };
-  const between = plan("between", b.between);
-  const every = b.between?.every ?? 3;
-  const count = between ? Math.floor((itemCount - 1) / every) : 0;
-  return {
-    intro: plan("intro", b.intro),
-    between: between && count > 0 ? { ...between, every, count } : undefined,
-    outro: plan("outro", b.outro),
+  /** Passagem que entra no próximo segmento; null = comum. */
+  let next: PlannedPassage | null = null;
+  const push = (entry: TimelineEntry) => {
+    if (entries.length > 0) passages.push(next ?? { type: null, duration: t });
+    next = null;
+    entries.push(entry);
   };
+  const side = (own: CardConfig["transitionIn"]): PlannedPassage => {
+    const tr = cardTransitionOf(own, t);
+    return { type: tr.type, duration: tr.duration };
+  };
+
+  const intro = card("intro", b?.intro);
+  if (intro) {
+    push(intro);
+    next = side(intro.config.transitionOut);
+  }
+
+  const between = b?.between ?? null;
+  let occurrence = 0;
+  let missingWarned = false;
+  const count = req.items.length;
+  for (let i = 0; i < count; i++) {
+    push({ kind: "item", index: i });
+    if (!between || i === count - 1 || (i + 1) % between.every !== 0) continue;
+    // Logo da vez: a pedida, ou alternando marca e parceiro; se faltar, usa a que veio.
+    const wanted: LogoRole = between.role === "alternate" ? (occurrence % 2 === 0 ? "brand" : "partner") : between.role;
+    const other: LogoRole = wanted === "brand" ? "partner" : "brand";
+    const logoFile = logos.get(wanted) ?? (between.role === "alternate" ? logos.get(other) : undefined);
+    occurrence++;
+    if (!logoFile) {
+      if (!missingWarned) {
+        warnings.push(
+          between.role === "alternate"
+            ? 'O preset usa logos no cartão "between", mas nenhuma logo foi enviada; o cartão foi ignorado.'
+            : `O preset usa a logo "${between.role}" no cartão "between", mas ela não foi enviada; o cartão foi ignorado.`,
+        );
+        missingWarned = true;
+      }
+      continue;
+    }
+    if (between.effect === "card") {
+      const config: CardConfig = { ...between, role: logos.get(wanted) ? wanted : other, secondary: null };
+      next = side(between.transitionIn);
+      push({ kind: "card", slot: "between", config, logoFile, caption: captionOf("between", between) });
+      next = side(between.transitionOut);
+    } else if (between.effect === "overlay") {
+      // A passagem entre os dois itens vira a janela do efeito.
+      next = { type: "fade", duration: between.duration };
+      effects.push({ kind: "overlay", passage: passages.length, length: between.duration, logoFile, config: between });
+    } else {
+      // Passagem comum; a foto seguinte entra desfocada com a logo por cima.
+      effects.push({ kind: "blurred", passage: passages.length, length: between.duration, logoFile, config: between });
+    }
+  }
+
+  const outro = card("outro", b?.outro);
+  if (outro) {
+    next = side(outro.config.transitionIn);
+    push(outro);
+  }
+
+  // Efeito "blurred": a janela começa com a passagem e precisa terminar antes da passagem seguinte.
+  const minSeconds = entries.map(() => 0);
+  for (const e of effects) {
+    if (e.kind !== "blurred") continue;
+    const segment = e.passage + 1;
+    const after = passages[segment]?.duration ?? 0;
+    minSeconds[segment] = Math.max(minSeconds[segment]!, e.length + after);
+  }
+  return { entries, passages, effects, minSeconds };
 }
 
 /**
@@ -226,7 +355,7 @@ export interface RenderPlan {
     segment?: ReturnType<typeof resolveAudioSegment>;
     clipPlans: Map<number, PlannedClip>;
     logos: Map<LogoRole, string>;
-    cards: ReturnType<typeof planCards>;
+    timeline: PlannedTimeline;
     timing: TimingResult;
     layout: TextLayout;
     safeTop: number;
@@ -295,14 +424,16 @@ export async function planRender(req: PlanRequest): Promise<RenderPlan> {
   }
   const photoCount = count - clipPlans.size;
 
-  // 2. Cartões de logo e duração proporcional.
+  // 2. Cartões e efeitos de logo, passagens e duração proporcional.
   const logos = new Map((req.logos ?? []).map((l) => [l.role, l.file]));
-  const cards = planCards(preset, logos, count, warnings);
-  const cardDurations = [
-    ...(cards.intro ? [cards.intro.config.duration] : []),
-    ...Array.from({ length: cards.between?.count ?? 0 }, () => cards.between!.config.duration),
-    ...(cards.outro ? [cards.outro.config.duration] : []),
-  ];
+  const timeline = planTimeline(req, logos, warnings);
+  const fixedTypes = timeline.passages.flatMap((p) => (p.type ? [p.type] : []));
+  if (fixedTypes.length > 0) await assertTransitionsSupported(fixedTypes);
+  const kinds: SegmentKind[] = timeline.entries.map((e) =>
+    e.kind === "card" ? "card" : clipPlans.has(e.index) ? "clip" : "photo",
+  );
+  const cardDurations = timeline.entries.flatMap((e) => (e.kind === "card" ? [e.config.duration] : []));
+  const clipLengths = timeline.entries.flatMap((e) => (e.kind === "item" && clipPlans.has(e.index) ? [clipPlans.get(e.index)!.length] : []));
   const timing = computeTiming({
     photoCount,
     fps,
@@ -314,7 +445,8 @@ export async function planRender(req: PlanRequest): Promise<RenderPlan> {
     requestedTotal: req.timing.total,
     segment,
     cards: cardDurations,
-    clips: [...clipPlans.values()].map((c) => c.length),
+    clips: clipLengths,
+    timeline: { kinds, passages: timeline.passages.map((p) => p.duration), minSeconds: timeline.minSeconds },
   });
   warnings.push(...timing.warnings);
 
@@ -325,9 +457,10 @@ export async function planRender(req: PlanRequest): Promise<RenderPlan> {
   if (req.title && cleanText(req.title) && !preset.text?.title) {
     warnings.push("Um título foi enviado, mas o preset não define estilo de título; ele foi ignorado.");
   }
-  const wm = preset.branding?.watermark;
-  if (wm && !logos.get(wm.role)) {
-    warnings.push(`O preset usa a logo "${wm.role}" como marca d'água, mas ela não foi enviada.`);
+  for (const wm of [preset.branding?.watermark, preset.branding?.watermark2]) {
+    if (wm && !logos.get(wm.role)) {
+      warnings.push(`O preset usa a logo "${wm.role}" como marca d'água, mas ela não foi enviada.`);
+    }
   }
 
   // Margens para texto e marca d'água: zona segura da plataforma ou barra de cinema, a que for maior.
@@ -346,7 +479,7 @@ export async function planRender(req: PlanRequest): Promise<RenderPlan> {
     duration: timing.total,
     itemCount: count,
     warnings,
-    internal: { segment, clipPlans, logos, cards, timing, layout, safeTop, safeBottom },
+    internal: { segment, clipPlans, logos, timeline, timing, layout, safeTop, safeBottom },
   };
 }
 
@@ -357,8 +490,9 @@ export async function renderVideo(req: RenderRequest): Promise<RenderResult> {
   const plan = req.plan ?? (await planRender(req));
   const count = plan.itemCount;
   const warnings = [...plan.warnings];
-  const { segment, clipPlans, logos, cards, timing, layout, safeTop, safeBottom } = plan.internal;
+  const { segment, clipPlans, logos, timeline, timing, layout, safeTop, safeBottom } = plan.internal;
   const cardFrames = [...timing.cardFrames];
+  const passageFrames = timing.passageFrames;
   const progress = (fraction: number) => req.onProgress?.(Math.max(0, Math.min(1, fraction)));
   progress(0);
 
@@ -366,11 +500,9 @@ export async function renderVideo(req: RenderRequest): Promise<RenderResult> {
   const workDir = await mkdtemp(join(tmpdir(), "render-"));
   try {
     const inputs: string[] = [];
-    /** Opções de entrada de cada input (clipes: posição e duração do trecho). */
+    /** Opções de entrada de cada input (clipes: posição e duração do trecho; logos dos efeitos: repetição). */
     const inputOptions = new Map<number, string[]>();
     const segments: Segment[] = [];
-    /** true quando a passagem ANTES do segmento i toca um cartão (usa sempre fade). */
-    const touchesCard: boolean[] = [];
     const fits: ("cover" | "contain")[] = [];
     let textCount = 0;
     const writeText = async (lines: string[]): Promise<string> => {
@@ -381,9 +513,13 @@ export async function renderVideo(req: RenderRequest): Promise<RenderResult> {
 
     const addCard = async (card: PlannedCard): Promise<void> => {
       const file = join(workDir, `cartao-${inputs.length}.jpg`);
-      const caption = card.config.caption ? cleanText(card.config.caption) : "";
+      const caption = card.caption;
+      const secondary =
+        card.secondaryFile && card.config.secondary
+          ? { file: card.secondaryFile, widthFraction: card.config.secondary.width }
+          : undefined;
       const { captionY } = await prepareCard(
-        card.logoFile, file, W, H, card.config.background, card.config.width, caption.length > 0,
+        card.logoFile, file, W, H, card.config.background, card.config.width, caption.length > 0, secondary,
       );
       inputs.push(file);
       segments.push({
@@ -399,11 +535,17 @@ export async function renderVideo(req: RenderRequest): Promise<RenderResult> {
       });
     };
 
-    // 3. Monta a linha do tempo: abertura, itens (com cartões intercalados) e encerramento.
-    if (cards.intro) await addCard(cards.intro);
+    // 3. Monta a linha do tempo na ordem planejada: cartões e itens.
     let photoIndex = 0;
     let clipIndex = 0;
-    for (const [i, item] of req.items.entries()) {
+    let done = 0;
+    for (const entry of timeline.entries) {
+      if (entry.kind === "card") {
+        await addCard(entry);
+        continue;
+      }
+      const i = entry.index;
+      const item = req.items[i]!;
       const caption = item.caption ? cleanText(item.caption) : "";
       let captionFile: string | undefined;
       if (caption) {
@@ -448,20 +590,42 @@ export async function renderVideo(req: RenderRequest): Promise<RenderResult> {
         });
         photoIndex++;
       }
-      progress((0.1 * (i + 1)) / count);
-      const isLast = i === count - 1;
-      if (cards.between && !isLast && (i + 1) % cards.between.every === 0) await addCard(cards.between);
+      progress((0.1 * ++done) / count);
     }
-    if (cards.outro) await addCard(cards.outro);
 
-    // Transições: as que tocam um cartão são sempre fade; as demais seguem o preset.
-    segments.forEach((s, i) => {
-      if (i > 0) touchesCard.push(s.kind === "card" || segments[i - 1]!.kind === "card");
-    });
-    const picked = pickTransitions(preset.transition, touchesCard.filter((c) => !c).length);
-    const transitions = touchesCard.map((card) => (card ? "fade" : picked.shift()!));
+    // Transições: cartões e efeitos de logo têm a sua; as demais seguem o rodízio do preset.
+    const picked = pickTransitions(preset.transition, timeline.passages.filter((p) => p.type === null).length);
+    const transitions = timeline.passages.map((p) => p.type ?? picked.shift()!);
+    const starts = segmentStarts(segments, passageFrames, fps);
 
-    // 4. Título e marca d'água.
+    // 3b. Efeitos de logo sobre a foto: a logo entra como imagem repetida só durante a janela.
+    const effects: LogoEffect[] = [];
+    const effectLogos = new Map<string, string>();
+    for (const e of timeline.effects) {
+      const start = starts[e.passage + 1]!;
+      const passage = passageFrames[e.passage]! / fps;
+      const length = e.kind === "overlay" ? passage : e.length;
+      let logo = effectLogos.get(e.logoFile);
+      if (!logo) {
+        logo = join(workDir, `efeito-logo-${effectLogos.size}.png`);
+        await prepareWatermark(e.logoFile, logo, Math.round(e.config.width * W), Math.round(0.5 * H));
+        effectLogos.set(e.logoFile, logo);
+      }
+      inputOptions.set(inputs.length, ["-loop", "1", "-framerate", String(fps), "-t", (length + 2 / fps).toFixed(6)]);
+      effects.push({
+        kind: e.kind,
+        start,
+        length,
+        passage,
+        logoInput: inputs.length,
+        opacity: e.config.opacity,
+        motion: e.config.motion,
+        blur: e.config.blur,
+      });
+      inputs.push(logo);
+    }
+
+    // 4. Título e marcas d'água.
     let title: { textFile: string } | undefined;
     const titleText = req.title ? cleanText(req.title) : "";
     if (titleText) {
@@ -470,52 +634,54 @@ export async function renderVideo(req: RenderRequest): Promise<RenderResult> {
       }
     }
 
-    let watermark;
+    // A marca d'água aparece só sobre os itens: cada janela vai do meio da passagem de entrada
+    // ao meio da passagem de saída de uma sequência de itens, sem os efeitos de logo.
+    const itemWindows: { from: number; to: number }[] = [];
+    segments.forEach((seg, i) => {
+      if (seg.kind === "card") return;
+      const inFrames = passageFrames[i - 1] ?? 0;
+      const outFrames = passageFrames[i] ?? 0;
+      const from = i === 0 ? 0 : starts[i]! + inFrames / 2 / fps;
+      const to = i === segments.length - 1 ? timing.total : starts[i]! + (seg.frames - outFrames / 2) / fps;
+      const last = itemWindows.at(-1);
+      if (last && i > 0 && segments[i - 1]!.kind !== "card") last.to = to;
+      else itemWindows.push({ from, to });
+    });
+    const windows = subtractWindows(
+      itemWindows,
+      effects.map((e) => ({ from: e.start, to: e.start + e.length })),
+    );
+
+    const watermarks: WatermarkLayer[] = [];
     let titleLayout: TextLayout | undefined;
-    const wm = preset.branding?.watermark;
-    if (wm) {
+    const marks = [preset.branding?.watermark, preset.branding?.watermark2].filter((w): w is WatermarkConfig => Boolean(w));
+    for (const [j, wm] of marks.entries()) {
       const logoFile = logos.get(wm.role);
-      if (logoFile) {
-        const file = join(workDir, "marca.png");
-        const size = await prepareWatermark(logoFile, file, Math.round(wm.width * W), Math.round(0.25 * H));
-        const marginX = wm.margin * W;
-        const marginY = wm.margin * W;
-        const [vertical, horizontal] = wm.position.split("-") as ["top" | "bottom", "left" | "center" | "right"];
-        const x =
-          horizontal === "left"
-            ? platform.safeZone.left * W + marginX
-            : horizontal === "right"
-              ? W - size.width - platform.safeZone.right * W - marginX
-              : (W - size.width) / 2;
-        const y = vertical === "top" ? safeTop + marginY : H - size.height - safeBottom - marginY;
-        // A marca d'água aparece só sobre os itens. Cada janela vai do meio da transição
-        // de entrada ao meio da transição de saída de uma sequência de itens.
-        const tf = timing.transitionFrames;
-        const windows: { from: number; to: number }[] = [];
-        let startFrame = 0;
-        segments.forEach((s, i) => {
-          const endFrame = startFrame + s.frames;
-          if (s.kind !== "card") {
-            const from = (i === 0 ? 0 : startFrame + tf / 2) / fps;
-            const to = (i === segments.length - 1 ? timing.totalFrames : endFrame - tf / 2) / fps;
-            const last = windows.at(-1);
-            if (last && segments[i - 1]!.kind !== "card") last.to = to;
-            else windows.push({ from, to });
-          }
-          startFrame = endFrame - tf;
-        });
-        watermark = { inputIndex: inputs.length, x, y, opacity: wm.opacity, windows };
-        // Título e marca d'água na mesma faixa: o título passa para depois da logo.
-        const titleStyle = preset.text?.title;
-        if (title && titleStyle && titleStyle.position !== "center") {
-          const gap = 0.015 * H;
-          if (titleStyle.position === "top" && vertical === "top") {
-            titleLayout = { ...layout, marginTop: y + size.height + gap };
-          } else if (titleStyle.position === "bottom" && vertical === "bottom") {
-            titleLayout = { ...layout, marginBottom: H - y + gap };
-          }
+      if (!logoFile) continue;
+      const file = join(workDir, `marca-${j}.png`);
+      const size = await prepareWatermark(logoFile, file, Math.round(wm.width * W), Math.round(0.25 * H));
+      const marginX = wm.margin * W;
+      const marginY = wm.margin * W;
+      const [vertical, horizontal] = wm.position.split("-") as ["top" | "bottom", "left" | "center" | "right"];
+      const x =
+        horizontal === "left"
+          ? platform.safeZone.left * W + marginX
+          : horizontal === "right"
+            ? W - size.width - platform.safeZone.right * W - marginX
+            : (W - size.width) / 2;
+      const y = vertical === "top" ? safeTop + marginY : H - size.height - safeBottom - marginY;
+      watermarks.push({ inputIndex: inputs.length, x, y, opacity: wm.opacity, windows });
+      inputs.push(file);
+      // Título e marca d'água na mesma faixa: o título passa para depois da logo.
+      const titleStyle = preset.text?.title;
+      if (title && titleStyle && titleStyle.position !== "center") {
+        const gap = 0.015 * H;
+        const base = titleLayout ?? layout;
+        if (titleStyle.position === "top" && vertical === "top") {
+          titleLayout = { ...base, marginTop: Math.max(base.marginTop, y + size.height + gap) };
+        } else if (titleStyle.position === "bottom" && vertical === "bottom") {
+          titleLayout = { ...base, marginBottom: Math.max(base.marginBottom, H - y + gap) };
         }
-        inputs.push(file);
       }
     }
     const prepared = process.hrtime.bigint();
@@ -527,13 +693,15 @@ export async function renderVideo(req: RenderRequest): Promise<RenderResult> {
       segments,
       transitions,
       transitionFrames: timing.transitionFrames,
+      passageFrames,
       total: timing.total,
       filterContext: { lutsDir: req.assets.lutsDir },
       fontsDir: req.assets.fontsDir,
       layout,
       title,
       titleLayout,
-      watermark,
+      watermarks,
+      effects,
       audio: segment
         ? { inputIndex: inputs.length, start: segment.start, segmentLength: segment.length, loop: segment.loop }
         : undefined,
@@ -631,6 +799,24 @@ export async function renderVideo(req: RenderRequest): Promise<RenderResult> {
   } finally {
     await rm(workDir, { recursive: true, force: true });
   }
+}
+
+/** Janelas de `base` sem os trechos de `cut` (todas em segundos, em ordem). */
+export function subtractWindows(
+  base: { from: number; to: number }[],
+  cut: { from: number; to: number }[],
+): { from: number; to: number }[] {
+  let out = base.map((w) => ({ ...w }));
+  for (const c of cut) {
+    out = out.flatMap((w) => {
+      if (c.to <= w.from || c.from >= w.to) return [w];
+      return [
+        ...(c.from > w.from ? [{ from: w.from, to: c.from }] : []),
+        ...(c.to < w.to ? [{ from: c.to, to: w.to }] : []),
+      ];
+    });
+  }
+  return out.filter((w) => w.to - w.from > 1e-6);
 }
 
 function round(value: number): number {

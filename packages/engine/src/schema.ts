@@ -3,6 +3,67 @@ import { ALL_TRANSITIONS } from "./transitions.js";
 const HEX_COLOR = { type: "string", pattern: "^#[0-9a-fA-F]{6}$" } as const;
 const ROLE = { type: "string", enum: ["brand", "partner"] } as const;
 
+/** Transição própria de entrada ou de saída de um cartão. Desligada: fade com a duração das transições do estilo. */
+const cardTransition = (title: string, description: string) => ({
+  type: ["object", "null"],
+  title,
+  description,
+  additionalProperties: false,
+  default: null,
+  required: ["type"],
+  properties: {
+    type: { type: "string", enum: ALL_TRANSITIONS, default: "fade", title: "Tipo", "x-preview": "transition" },
+    duration: { type: "number", minimum: 0.1, maximum: 3, default: 0.6, title: "Duração (s)" },
+  },
+});
+
+/** Logo menor, abaixo da principal, nos cartões de abertura e encerramento. */
+const secondaryLogo = {
+  type: ["object", "null"],
+  title: "Logo secundária (miniatura abaixo)",
+  description: "Mostra a outra logo pequena, abaixo da principal; o texto do cartão fica entre as duas (ex.: \"Apoio\").",
+  additionalProperties: false,
+  default: null,
+  required: ["role"],
+  properties: {
+    role: { ...ROLE, default: "partner", title: "Logo usada" },
+    width: {
+      type: "number", minimum: 0.05, maximum: 0.4, default: 0.18,
+      title: "Largura da miniatura", description: "Fração da largura do quadro",
+    },
+  },
+} as const;
+
+const watermark = (title: string, defaultRole: "brand" | "partner", defaultPosition: string) => ({
+  type: ["object", "null"],
+  title,
+  additionalProperties: false,
+  default: null,
+  required: ["role"],
+  properties: {
+    role: { ...ROLE, default: defaultRole, title: "Logo usada" },
+    position: {
+      type: "string",
+      enum: ["top-left", "top-center", "top-right", "bottom-left", "bottom-center", "bottom-right"],
+      default: defaultPosition,
+      title: "Posição",
+    },
+    width: {
+      type: "number", minimum: 0.04, maximum: 0.6, default: 0.16,
+      title: "Largura", description: "Fração da largura do quadro",
+    },
+    opacity: { type: "number", minimum: 0.05, maximum: 1, default: 0.9, title: "Opacidade" },
+    margin: {
+      type: "number", minimum: 0, maximum: 0.2, default: 0.02,
+      title: "Margem extra", description: "Somada à zona segura da plataforma",
+    },
+  },
+});
+
+/** Campos que só valem para alguns efeitos do cartão entre itens (o editor esconde os outros). */
+const onlyCard = { "x-onlyWhen": { effect: ["card"] } } as const;
+const onlyOverPhoto = { "x-onlyWhen": { effect: ["overlay", "blurred"] } } as const;
+
 const textStyle = {
   font: { type: "string", enum: ["sans", "sans-bold"], default: "sans-bold", title: "Fonte" },
   size: {
@@ -16,23 +77,79 @@ const textStyle = {
   boxOpacity: { type: "number", minimum: 0, maximum: 1, default: 0.5, title: "Opacidade do fundo" },
 } as const;
 
-const card = (extra: Record<string, unknown> = {}) => ({
+const card = (extra: Record<string, unknown> = {}, minDuration = 0.8) => ({
   type: ["object", "null"],
   additionalProperties: false,
   required: ["role"],
   properties: {
     role: { ...ROLE, title: "Logo usada" },
-    duration: { type: "number", minimum: 0.8, maximum: 10, default: 2, title: "Duração (s)" },
+    duration: { type: "number", minimum: minDuration, maximum: 10, default: 2, title: "Duração (s)" },
     background: { ...HEX_COLOR, default: "#000000", title: "Cor de fundo" },
     width: {
       type: "number", minimum: 0.1, maximum: 0.9, default: 0.5,
       title: "Largura da logo", description: "Fração da largura do quadro",
     },
-    caption: { type: "string", maxLength: 60, title: "Texto abaixo da logo" },
+    caption: {
+      type: "string", maxLength: 60, title: "Texto do cartão",
+      description: "Aparece abaixo da logo (ou entre as duas logos). Cada vídeo pode trocar este texto.",
+    },
     captionColor: { ...HEX_COLOR, default: "#ffffff", title: "Cor do texto" },
     ...extra,
   },
 });
+
+/** Cartão entre itens: o cartão comum mais os efeitos sobre a foto e a opção de alternar as logos. */
+const betweenBase = card(
+  {
+    effect: {
+      type: "string", enum: ["card", "overlay", "blurred"], default: "card", title: "Efeito",
+      description:
+        "Cartão: fundo de cor com a logo, entre dois itens. Logo sobre a passagem: as duas fotos se misturam com a logo por cima, sem fundo. Logo sobre fundo desfocado: a foto seguinte entra desfocada com a logo por cima e fica nítida no fim.",
+      "x-preview": "effect",
+    },
+    every: {
+      type: "integer", minimum: 1, maximum: 30, default: 3,
+      title: "A cada quantos itens",
+    },
+    motion: {
+      type: "string", enum: ["rise", "zoom", "none"], default: "rise", title: "Movimento da logo",
+      ...onlyOverPhoto,
+    },
+    opacity: {
+      type: "number", minimum: 0.1, maximum: 1, default: 0.85, title: "Opacidade da logo",
+      ...onlyOverPhoto,
+    },
+    blur: {
+      type: "boolean", default: true, title: "Desfocar as fotos durante o efeito",
+      ...onlyOverPhoto,
+    },
+    transitionIn: {
+      ...cardTransition("Transição de entrada própria", "Desligada: fade com a duração das transições do estilo."),
+      ...onlyCard,
+    },
+    transitionOut: {
+      ...cardTransition("Transição de saída própria", "Desligada: fade com a duração das transições do estilo."),
+      ...onlyCard,
+    },
+  },
+  0.6,
+);
+const betweenCard = {
+  ...betweenBase,
+  title: "Cartão entre itens",
+  default: null,
+  properties: {
+    ...betweenBase.properties,
+    role: {
+      type: "string", enum: ["brand", "partner", "alternate"], title: "Logo usada",
+      "x-labels": { alternate: "Alternar (marca, parceiro, marca…)" },
+      description: "Alternar: marca, parceiro, marca… a cada vez. Com uma logo só no pedido, usa a que vier.",
+    },
+    background: { ...betweenBase.properties.background, ...onlyCard },
+    caption: { ...betweenBase.properties.caption, ...onlyCard },
+    captionColor: { ...betweenBase.properties.captionColor, ...onlyCard },
+  },
+};
 
 const filter = (
   type: string,
@@ -299,43 +416,28 @@ export const presetSchema = {
       additionalProperties: false,
       default: null,
       properties: {
-        watermark: {
-          type: ["object", "null"],
-          title: "Marca d'água",
-          additionalProperties: false,
-          default: null,
-          required: ["role"],
-          properties: {
-            role: { ...ROLE, title: "Logo usada" },
-            position: {
-              type: "string",
-              enum: ["top-left", "top-center", "top-right", "bottom-left", "bottom-center", "bottom-right"],
-              default: "top-right",
-              title: "Posição",
-            },
-            width: {
-              type: "number", minimum: 0.04, maximum: 0.6, default: 0.16,
-              title: "Largura", description: "Fração da largura do quadro",
-            },
-            opacity: { type: "number", minimum: 0.05, maximum: 1, default: 0.9, title: "Opacidade" },
-            margin: {
-              type: "number", minimum: 0, maximum: 0.2, default: 0.02,
-              title: "Margem extra", description: "Somada à zona segura da plataforma",
-            },
-          },
+        watermark: watermark("Marca d'água", "brand", "top-right"),
+        watermark2: {
+          ...watermark("Segunda marca d'água", "partner", "top-left"),
+          description: "Para mostrar as duas logos ao mesmo tempo, cada uma num canto. Use a outra logo da primeira marca d'água.",
         },
-        intro: { ...card(), title: "Cartão de abertura", default: null },
-        outro: { ...card(), title: "Cartão de encerramento", default: null },
-        between: {
+        intro: {
           ...card({
-            every: {
-              type: "integer", minimum: 1, maximum: 30, default: 3,
-              title: "A cada quantos itens",
-            },
+            secondary: secondaryLogo,
+            transitionOut: cardTransition("Transição de saída própria", "Desligada: fade com a duração das transições do estilo."),
           }),
-          title: "Cartão entre itens",
+          title: "Cartão de abertura",
           default: null,
         },
+        outro: {
+          ...card({
+            secondary: secondaryLogo,
+            transitionIn: cardTransition("Transição de entrada própria", "Desligada: fade com a duração das transições do estilo."),
+          }),
+          title: "Cartão de encerramento",
+          default: null,
+        },
+        between: betweenCard,
       },
     },
   },

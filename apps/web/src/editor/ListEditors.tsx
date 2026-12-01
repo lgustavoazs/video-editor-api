@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { FieldError, ResetButton, SchemaField } from "./SchemaField.tsx";
+import { DemoVideo, FieldError, ResetButton, SchemaField } from "./SchemaField.tsx";
 import { canonical, changed, filterSchemas, label, newFilter, SAMPLE_ONLY, type Json } from "./schemaUtil.ts";
 
 /** Lista de filtros: aplicados na ordem em que aparecem. */
@@ -112,6 +112,8 @@ export function TransitionsEditor(props: { node: Json; value: Json; initial: Jso
   const value = props.value ?? {};
   const types: string[] = value.types ?? (value.type ? [value.type] : ["fade"]);
   const [adding, setAdding] = useState(all.find((t) => !types.includes(t)) ?? "fade");
+  /** Transição mostrada no vídeo de demonstração: a escolhida para adicionar ou a clicada na lista. */
+  const [showing, setShowing] = useState<string | null>(null);
   const init = props.initial ?? {};
   const initialTypes: string[] = init.types ?? (init.type ? [init.type] : ["fade"]);
   // O editor sempre grava a lista ("types"); uma lista de um item equivale a "type".
@@ -130,8 +132,10 @@ export function TransitionsEditor(props: { node: Json; value: Json; initial: Jso
         </span>
         <div className="chips">
           {types.map((t) => (
-            <span key={t} className="chip">
-              {t}
+            <span key={t} className={showing === t ? "chip showing" : "chip"}>
+              <button className="chip-name" title="Ver a demonstração" onClick={() => setShowing(t)}>
+                {t}
+              </button>
               <button aria-label={`Tirar ${t}`} disabled={types.length === 1} onClick={() => set({ types: types.filter((x) => x !== t) })}>
                 ✕
               </button>
@@ -139,7 +143,15 @@ export function TransitionsEditor(props: { node: Json; value: Json; initial: Jso
           ))}
         </div>
         <div className="row">
-          <select className="grow" value={adding} onChange={(e) => setAdding(e.target.value)} aria-label="Transição para adicionar">
+          <select
+            className="grow"
+            value={adding}
+            onChange={(e) => {
+              setAdding(e.target.value);
+              setShowing(null);
+            }}
+            aria-label="Transição para adicionar"
+          >
             {all.map((t) => (
               <option key={t} value={t} disabled={types.includes(t)}>
                 {t}
@@ -150,7 +162,10 @@ export function TransitionsEditor(props: { node: Json; value: Json; initial: Jso
             Adicionar
           </button>
         </div>
-        <span className="muted small">A prévia rápida mostra todas como dissolver; a amostra real mostra cada uma.</span>
+        <DemoVideo name={showing ?? adding} caption={showing ? `Na lista: ${showing}` : `Para adicionar: ${adding}`} />
+        <span className="muted small">
+          Clique num nome da lista para ver a demonstração. A prévia rápida mostra todas como dissolver; a amostra real mostra cada uma.
+        </span>
       </div>
       {types.length > 1 && (
         <SchemaField name="order" node={props.node.properties.order} path="/transition/order" value={value.order} initial={init.order} hasInitial onChange={(v) => set({ order: v })} />
@@ -159,7 +174,9 @@ export function TransitionsEditor(props: { node: Json; value: Json; initial: Jso
         <SchemaField name="seed" node={props.node.properties.seed} path="/transition/seed" value={value.seed} initial={init.seed} hasInitial onChange={(v) => set({ seed: v })} />
       )}
       <SchemaField name="duration" node={props.node.properties.duration} path="/transition/duration" value={value.duration} initial={init.duration} hasInitial onChange={(v) => set({ duration: v })} />
-      <p className="muted small">Passagens que tocam um cartão de logo são sempre dissolvidas ({label("fade")}).</p>
+      <p className="muted small">
+        Os cartões de logo podem ter transições próprias (no grupo Logos); sem elas, usam dissolver ({label("fade")}) com esta duração.
+      </p>
     </div>
   );
 }

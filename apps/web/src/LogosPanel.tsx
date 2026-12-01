@@ -1,15 +1,27 @@
 import { useEffect, useMemo, useRef } from "react";
-import { brandingSlots, LIMITS_MB } from "./lib.ts";
+import { brandingSlots, LIMITS_MB, type CardSlot } from "./lib.ts";
 
 interface Props {
   logos: { brand?: File; partner?: File };
   onChange: (logos: { brand?: File; partner?: File }) => void;
   /** Bloco `branding` do preset escolhido. */
   branding: unknown;
+  /** Texto dos cartões trocado neste vídeo. */
+  captions: Partial<Record<CardSlot, string>>;
+  onCaptions: (captions: Partial<Record<CardSlot, string>>) => void;
 }
 
-export function LogosPanel({ logos, onChange, branding }: Props) {
+const CARD_NAMES: Record<CardSlot, string> = {
+  intro: "Cartão de abertura",
+  between: "Cartão entre itens",
+  outro: "Cartão de encerramento",
+};
+
+export function LogosPanel({ logos, onChange, branding, captions, onCaptions }: Props) {
   const slots = brandingSlots(branding);
+  const b = (branding ?? {}) as Record<string, { caption?: string; effect?: string } | null | undefined>;
+  // Cartões com fundo (o efeito sobre a foto não tem texto).
+  const cards = (["intro", "between", "outro"] as CardSlot[]).filter((slot) => b[slot] && (slot !== "between" || (b[slot]!.effect ?? "card") === "card"));
   return (
     <section className="card">
       <h2>Logos</h2>
@@ -30,6 +42,40 @@ export function LogosPanel({ logos, onChange, branding }: Props) {
           onFile={(f) => onChange({ ...logos, partner: f })}
         />
       </div>
+      {cards.length > 0 && (
+        <div className="card-captions">
+          <h3>Textos dos cartões</h3>
+          <p className="muted small">Aparecem abaixo da logo. Troque só para este vídeo (ex.: "Apoio", "Patrocínio", "Realização").</p>
+          {cards.map((slot) => {
+            const own = captions[slot];
+            const fromStyle = b[slot]?.caption ?? "";
+            return (
+              <label key={slot}>
+                {CARD_NAMES[slot]}
+                <input
+                  value={own ?? fromStyle}
+                  maxLength={60}
+                  placeholder="Sem texto"
+                  onChange={(e) => onCaptions({ ...captions, [slot]: e.target.value })}
+                />
+                {own !== undefined && own !== fromStyle && (
+                  <button
+                    className="link small"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      const next = { ...captions };
+                      delete next[slot];
+                      onCaptions(next);
+                    }}
+                  >
+                    Voltar ao texto do estilo{fromStyle ? ` ("${fromStyle}")` : " (sem texto)"}
+                  </button>
+                )}
+              </label>
+            );
+          })}
+        </div>
+      )}
     </section>
   );
 }

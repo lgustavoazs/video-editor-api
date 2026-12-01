@@ -48,3 +48,4 @@ export {
 export { ENGINE_ASSETS, PRESETS_DIR, REPO_ROOT, TEST_ASSETS_DIR } from "./cli/paths.js";
 export { makeTestAssets, type TestClips } from "./cli/make-test-assets.js";
 export { listPresetFiles } from "./preset.js";
+export { DEMO_EFFECTS, demoNames, renderDemo } from "./demos.js";

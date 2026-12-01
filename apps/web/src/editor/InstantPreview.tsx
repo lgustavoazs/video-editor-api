@@ -21,9 +21,13 @@ interface Props {
 interface Segment {
   kind: "photo" | "card";
   seconds: number;
+  /** Duração da passagem que entra neste segmento (s). */
+  inDur: number;
   photo?: SamplePhoto;
   photoIndex?: number;
   card?: Json;
+  /** Efeito de logo sobre a foto, no começo deste segmento. */
+  effect?: { kind: "overlay" | "blurred"; seconds: number; role: "brand" | "partner"; conf: Json };
 }
 
 const FRAME_W = 300;
@@ -47,17 +51,39 @@ function useGrainTexture(): string {
   }, []);
 }
 
-/** Linha do tempo da prévia: cartões e fotos, como o motor monta. */
+/** Linha do tempo da prévia: cartões, fotos e efeitos de logo, como o motor monta. */
 function buildTimeline(preset: Preset, photos: SamplePhoto[]): Segment[] {
   const b = preset.branding ?? {};
   const per = previewPhotoSeconds(preset.timing);
+  const t = Math.min(preset.transition?.duration ?? 0.5, 1.5);
+  const own = (tr: Json) => (tr ? Math.min(tr.duration ?? 0.6, 1.5) : t);
   const segs: Segment[] = [];
-  if (b.intro) segs.push({ kind: "card", seconds: b.intro.duration ?? 2, card: b.intro });
+  let nextIn = t;
+  if (b.intro) {
+    segs.push({ kind: "card", seconds: b.intro.duration ?? 2, card: b.intro, inDur: 0 });
+    nextIn = own(b.intro.transitionOut);
+  }
+  const between = b.between;
+  let occurrence = 0;
+  let pendingEffect: Segment["effect"];
   photos.forEach((p, i) => {
-    if (i > 0 && b.between && i % (b.between.every ?? 3) === 0) segs.push({ kind: "card", seconds: b.between.duration ?? 2, card: b.between });
-    segs.push({ kind: "photo", seconds: per, photo: p, photoIndex: i });
+    if (i > 0 && between && i % (between.every ?? 3) === 0) {
+      const role = between.role === "alternate" ? (occurrence % 2 === 0 ? "brand" : "partner") : (between.role ?? "brand");
+      occurrence++;
+      const effect = between.effect ?? "card";
+      if (effect === "card") {
+        segs.push({ kind: "card", seconds: between.duration ?? 2, card: { ...between, role }, inDur: own(between.transitionIn) });
+        nextIn = own(between.transitionOut);
+      } else {
+        pendingEffect = { kind: effect, seconds: between.duration ?? 1.5, role, conf: between };
+        if (effect === "overlay") nextIn = Math.min(between.duration ?? 1.5, 2);
+      }
+    }
+    segs.push({ kind: "photo", seconds: per, photo: p, photoIndex: i, inDur: segs.length ? nextIn : 0, effect: pendingEffect });
+    pendingEffect = undefined;
+    nextIn = t;
   });
-  if (b.outro) segs.push({ kind: "card", seconds: b.outro.duration ?? 2, card: b.outro });
+  if (b.outro) segs.push({ kind: "card", seconds: b.outro.duration ?? 2, card: b.outro, inDur: own(b.outro.transitionIn) });
   return segs;
 }
 
@@ -76,7 +102,6 @@ export function InstantPreview({ preset, platform, photos, logos, original = fal
   const total = timeline.reduce((s, x) => s + x.seconds, 0);
   const H = Math.round((FRAME_W * platform.height) / platform.width);
   const look = approxLook(original ? [] : preset.photo?.filters);
-  const transition = Math.min(preset.transition?.duration ?? 0.5, 1.5);
 
   useEffect(() => {
     if (!playing || total === 0) return;
@@ -95,11 +120,19 @@ export function InstantPreview({ preset, platform, photos, logos, original = fal
 
   let acc = 0;
   let active = 0;
+  let activeStart = 0;
   for (const [i, s] of timeline.entries()) {
-    if (t >= acc && t < acc + s.seconds) active = i;
+    if (t >= acc && t < acc + s.seconds) {
+      active = i;
+      activeStart = acc;
+    }
     acc += s.seconds;
   }
   const activeSeg = timeline[active];
+  const passage = activeSeg?.inDur ?? 0.5;
+  // Efeito de logo sobre a foto: progresso de 0 a 1 dentro da janela, ou null fora dela.
+  const fx = activeSeg?.effect;
+  const fxProgress = fx && t - activeStart < fx.seconds ? (t - activeStart) / fx.seconds : null;
   const sz = platform.safeZone;
 
   if (photos.length === 0) {
@@ -113,8 +146,13 @@ export function InstantPreview({ preset, platform, photos, logos, original = fal
   const text = preset.text ?? {};
   const titleOn = samples && text.title && t >= (text.title.start ?? 0) && t < (text.title.start ?? 0) + (text.title.duration ?? 3.5);
   const captionOn = samples && text.caption && activeSeg?.kind === "photo" && (activeSeg.photoIndex ?? 0) % 2 === 1;
-  const wm = preset.branding?.watermark;
-  const wmLogo = wm ? (wm.role === "partner" ? logos.partner : logos.brand) : undefined;
+  const marks = [preset.branding?.watermark, preset.branding?.watermark2].filter(Boolean) as Json[];
+  const onItems = activeSeg?.kind === "photo" && fxProgress === null;
+  // Desfoque do efeito: overlay cresce até o meio e some; blurred começa cheio e some na segunda metade.
+  const fxBlur =
+    fx && fxProgress !== null && fx.conf.blur !== false
+      ? (fx.kind === "overlay" ? 1 - Math.abs(2 * fxProgress - 1) : Math.min(1, 2 * (1 - fxProgress))) * 6
+      : 0;
 
   return (
     <div>
@@ -123,7 +161,11 @@ export function InstantPreview({ preset, platform, photos, logos, original = fal
           <div
             key={i}
             className="layer"
-            style={{ opacity: i === active ? 1 : 0, transition: `opacity ${transition}s linear` }}
+            style={{
+              opacity: i === active ? 1 : 0,
+              transition: `opacity ${passage}s linear`,
+              filter: i === active && fxBlur > 0 ? `blur(${fxBlur.toFixed(2)}px)` : undefined,
+            }}
             aria-hidden={i !== active}
           >
             {seg.kind === "photo" ? (
@@ -154,7 +196,11 @@ export function InstantPreview({ preset, platform, photos, logos, original = fal
         )}
         {titleOn && <TextBox conf={text.title} text="Título de exemplo" frameH={H} safe={sz} />}
         {captionOn && <TextBox conf={text.caption} text="Legenda de exemplo" frameH={H} safe={sz} />}
-        {wm && activeSeg?.kind === "photo" && <Watermark conf={wm} logo={wmLogo} frameW={FRAME_W} frameH={H} safe={sz} />}
+        {fx && fxProgress !== null && <EffectLogo fx={fx} progress={fxProgress} logos={logos} />}
+        {onItems &&
+          marks.map((wm, i) => (
+            <Watermark key={i} conf={wm} logo={wm.role === "partner" ? logos.partner : logos.brand} frameW={FRAME_W} frameH={H} safe={sz} />
+          ))}
       </div>
       <div className="row preview-controls">
         <button onClick={() => setPlaying((p) => !p)}>{playing ? "Pausar" : "Tocar"}</button>
@@ -224,23 +270,45 @@ function PhotoLayer(props: { seg: Segment; preset: Preset; frameW: number; frame
   );
 }
 
+function LogoImg(props: { role: string; logos: { brand?: string; partner?: string }; width: number; style?: CSSProperties }) {
+  const logo = props.role === "partner" ? props.logos.partner : props.logos.brand;
+  const style = { width: `${props.width * 100}%`, ...props.style };
+  return logo ? (
+    <img src={logo} alt="" style={style} />
+  ) : (
+    <div className="logo-placeholder" style={style}>
+      {props.role === "partner" ? "LOGO PARCEIRO" : "LOGO MARCA"}
+    </div>
+  );
+}
+
 function CardLayer(props: { card: Json; logos: { brand?: string; partner?: string }; frameW: number; frameH: number }) {
   const c = props.card ?? {};
-  const logo = c.role === "partner" ? props.logos.partner : props.logos.brand;
   return (
     <div className="card-layer" style={{ background: c.background ?? "#000" }}>
-      {logo ? (
-        <img src={logo} alt="" style={{ width: `${(c.width ?? 0.5) * 100}%` }} />
-      ) : (
-        <div className="logo-placeholder" style={{ width: `${(c.width ?? 0.5) * 100}%` }}>
-          {c.role === "partner" ? "LOGO PARCEIRO" : "LOGO MARCA"}
-        </div>
-      )}
+      <LogoImg role={c.role} logos={props.logos} width={c.width ?? 0.5} />
       {c.caption && (
         <span style={{ color: c.captionColor ?? "#fff", fontSize: props.frameH * 0.03 }} className="card-caption">
           {c.caption}
         </span>
       )}
+      {c.secondary && <LogoImg role={c.secondary.role} logos={props.logos} width={c.secondary.width ?? 0.18} style={{ marginTop: props.frameH * 0.03 }} />}
+    </div>
+  );
+}
+
+/** Logo do efeito sobre a foto: entra e sai com transparência, subindo ou se aproximando. */
+function EffectLogo(props: { fx: NonNullable<Segment["effect"]>; progress: number; logos: { brand?: string; partner?: string } }) {
+  const { fx, progress: p } = props;
+  const fadeIn = fx.kind === "overlay" ? 0.3 : 0.25;
+  const fadeOut = fx.kind === "overlay" ? 0.3 : 0.4;
+  const alpha = Math.max(0, Math.min(1, p / fadeIn, (1 - p) / fadeOut)) * (fx.conf.opacity ?? 0.85);
+  const motion = fx.conf.motion ?? "rise";
+  const transform =
+    motion === "rise" ? `translateY(${(4 - 8 * p).toFixed(2)}%)` : motion === "zoom" ? `scale(${(0.9 + 0.2 * p).toFixed(3)})` : undefined;
+  return (
+    <div className="overlay card-layer effect-logo" style={{ background: "transparent", opacity: alpha, transform }}>
+      <LogoImg role={fx.role} logos={props.logos} width={fx.conf.width ?? 0.5} />
     </div>
   );
 }

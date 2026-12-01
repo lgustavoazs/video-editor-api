@@ -5,7 +5,7 @@ import { imageSize } from "../media.ts";
 import { InstantPreview, type SamplePhoto } from "./InstantPreview.tsx";
 import { FiltersEditor, TransitionsEditor } from "./ListEditors.tsx";
 import { FieldError, FieldErrors, SchemaField } from "./SchemaField.tsx";
-import { BLOCK_TITLES, BLOCKS, canonical, exportPreset, slugify, type Json, type Preset } from "./schemaUtil.ts";
+import { BLOCK_TITLES, BLOCKS, canonical, exportPreset, fitSegment, slugify, type Json, type Preset } from "./schemaUtil.ts";
 import { TimingSimulator } from "./TimingSimulator.tsx";
 
 const BASE_ID = "limpo";
@@ -166,12 +166,11 @@ export function StyleEditor() {
     setPhotos((p) => [...p, ...added]);
   }
 
-  /** Quantas fotos cabem nos 10 s da amostra, descontando os cartões. */
+  /** Quantas fotos cabem nos 10 s da amostra (mesma regra do motor: cartões, transições e efeitos de logo). */
   function photosForSample(): number {
-    const b = current!.branding ?? {};
-    const cards = (b.intro?.duration ?? 0) + (b.outro?.duration ?? 0);
-    const per = Math.max(current!.timing?.perPhotoMin ?? 1.5, 0.5);
-    return Math.max(1, Math.min(photos.length, Math.floor((SAMPLE_SECONDS - cards) / per)));
+    let n = photos.length;
+    while (n > 1 && fitSegment(current!, n, SAMPLE_SECONDS).kind === "too_many") n--;
+    return Math.max(1, n);
   }
 
   async function renderSample() {

@@ -43,7 +43,11 @@ export interface Draft {
   /** Entrada e saída da música, em segundos (0 = corte seco). Ausente = padrão do estilo. */
   fades: { fadeIn?: number; fadeOut?: number };
   logos: { brand?: File; partner?: File };
+  /** Texto dos cartões trocado neste vídeo (ausente = texto do estilo; "" = sem texto). */
+  cardCaptions?: Partial<Record<CardSlot, string>>;
 }
+
+export type CardSlot = "intro" | "outro" | "between";
 
 export const MAX_ZOOM = 4;
 
@@ -170,6 +174,8 @@ export function buildRequest(d: Draft): { options: Record<string, unknown>; file
   });
   const options: Record<string, unknown> = { preset: d.preset, platform: d.platform, items };
   if (d.title.trim()) options.title = d.title.trim();
+  const captions = Object.entries(d.cardCaptions ?? {}).filter(([, v]) => typeof v === "string");
+  if (captions.length > 0) options.cardCaptions = Object.fromEntries(captions.map(([k, v]) => [k, v!.trim()]));
   const m = d.music;
   if (m.kind === "none") {
     options.timing = { mode: "fixed", total: round3(m.duration) };
@@ -234,13 +240,21 @@ export function brandingSlots(branding: unknown): { brand: string[]; partner: st
   if (!branding || typeof branding !== "object") return out;
   const names: Record<string, string> = {
     watermark: "marca d'água",
+    watermark2: "segunda marca d'água",
     intro: "cartão de abertura",
     outro: "cartão de encerramento",
-    between: "cartões entre os itens",
+    between: "logo entre os itens",
   };
   for (const [slot, label] of Object.entries(names)) {
-    const conf = (branding as Record<string, unknown>)[slot] as { role?: string } | null | undefined;
-    if (conf && (conf.role === "brand" || conf.role === "partner")) out[conf.role].push(label);
+    const conf = (branding as Record<string, unknown>)[slot] as { role?: string; secondary?: { role?: string } | null } | null | undefined;
+    if (!conf) continue;
+    if (conf.role === "brand" || conf.role === "partner") out[conf.role].push(label);
+    if (conf.role === "alternate") {
+      out.brand.push(`${label} (alternando)`);
+      out.partner.push(`${label} (alternando)`);
+    }
+    const small = conf.secondary?.role;
+    if (small === "brand" || small === "partner") out[small].push(`miniatura no ${label}`);
   }
   return out;
 }
