@@ -45,7 +45,7 @@ const run = promisify(execFile);
 export const API_VERSION = "3E";
 /** Pré-visualização: metade da resolução da plataforma e no máximo 10 s. */
 export const PREVIEW_SCALE = 0.5;
-export const PREVIEW_MAX_SECONDS = 10;
+export const PREVIEW_MAX_SECONDS = 30;
 
 declare module "fastify" {
   interface FastifyRequest {
@@ -332,7 +332,7 @@ export async function buildApp(
       throw new ApiError(
         422,
         "preview_too_long",
-        `A pré-visualização tem no máximo ${PREVIEW_MAX_SECONDS} s (o pedido daria ${plan.duration.toFixed(1)} s). Use timing.total ou um trecho de áudio menor.`,
+        `A pré-visualização tem no máximo ${PREVIEW_MAX_SECONDS} s (o pedido daria ${plan.duration.toFixed(1)} s). Use menos itens, timing.total menor ou um trecho de áudio menor.`,
       );
     }
     warnings.push(...plan.warnings);

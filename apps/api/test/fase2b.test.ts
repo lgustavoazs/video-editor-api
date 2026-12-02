@@ -280,11 +280,11 @@ describe("pré-visualização", () => {
     assert.equal(dl.statusCode, 200);
   });
 
-  test("limites: mais de 10 s, mais de 6 itens e preset inválido", async () => {
-    const long = await post("/v1/previews", { items: [{ file: "f" }, { file: "g" }], timing: { total: 15 } }, { f: assets.photos[0]!, g: assets.photos[1]! }, admin);
+  test("limites: mais de 30 s, mais de 9 itens e preset inválido", async () => {
+    const long = await post("/v1/previews", { items: Array.from({ length: 9 }, () => ({ file: "f" })), timing: { total: 31 } }, { f: assets.photos[0]! }, admin);
     assert.equal(long.statusCode, 422);
     assert.equal(long.json().error.code, "preview_too_long");
-    const many = await post("/v1/previews", { items: Array.from({ length: 7 }, () => ({ file: "f" })) }, { f: assets.photos[0]! }, admin);
+    const many = await post("/v1/previews", { items: Array.from({ length: 10 }, () => ({ file: "f" })) }, { f: assets.photos[0]! }, admin);
     assert.equal(many.statusCode, 400);
     const bad = await post("/v1/previews", { preset: { extends: "limpo", id: "x", version: 1, name: "X", audio: { volume: 99 } }, items: [{ file: "f" }], timing: { total: 3 } }, { f: assets.photos[0]! }, admin);
     assert.equal(bad.statusCode, 422);

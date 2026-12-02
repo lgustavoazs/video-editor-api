@@ -144,7 +144,7 @@ Tela **Estilos** (editor de presets, só no computador):
 - Abrir um estilo existente, duplicar, começar um novo a partir do Limpo ou importar um JSON.
 - Controles gerados a partir do schema dos presets (mesmas faixas do motor): enquadramento, filtros (adicionar, reordenar, remover), movimento, transições, ritmo, barras de cinema, música, título e legendas, logos.
 - **Prévia rápida** no navegador, com as suas fotos de exemplo: cor, P&B, sépia, desfoque, temperatura, vinheta, grão, barras, movimento, textos, marca d'água e cartões. É aproximada; LUT, curvas, nitidez, clareza e o desenho de cada transição só aparecem na amostra real.
-- **Amostra real**: vídeo de 10 s em metade da resolução, gerado pelo motor com o estilo em edição (fotos, logos e música de exemplo).
+- **Amostra real**: vídeo em metade da resolução (cerca de 3 s por foto, mais cartões e efeitos; até 9 fotos e 30 s), gerado pelo motor com o estilo em edição (fotos, logos e música de exemplo).
 - Cada filtro e ajuste tem uma explicação com exemplo de uso. Na prévia, **Segure para ver o original** mostra as fotos sem filtros, para comparar.
 - **↺** ao lado de um campo alterado volta ao valor de quando o estilo foi aberto (duplo clique no slider faz o mesmo); cada grupo tem **Desfazer as alterações deste grupo**.
 - **Ritmo**: o estilo não define a duração do vídeo; ela vem do trecho da música (ou da duração informada, sem música). O estilo define quanto tempo cada foto pode ficar na tela. O **simulador de duração** mostra, com a regra do motor, a faixa de duração para N fotos e o que acontece num trecho de X segundos.
@@ -180,7 +180,7 @@ DATA_DIR=./data ADMIN_KEY=uma-chave-longa-qualquer npm run api   # porta 3000
 | `GET /v1/videos` | Vídeos recentes da chave (últimas 24 h) |
 | `GET /v1/audio/:id/file` | Arquivo de uma música da biblioteca |
 | `GET/POST/DELETE /v1/session` | Login do site (senha → cookie de sessão) |
-| `POST /v1/previews` | (admin ou sessão do site) Pré-visualização: até 6 itens, 10 s, metade da resolução, passa na frente da fila |
+| `POST /v1/previews` | (admin ou sessão do site) Pré-visualização: até 9 itens, 30 s, metade da resolução, passa na frente da fila |
 | `GET /v1/previews/:id`, `/v1/previews/:id/download` | Estado e vídeo da pré-visualização |
 | `GET /v1/presets/luts` | Arquivos LUT disponíveis |
 | `POST /v1/presets/validate` | Confere um preset inteiro (com `extends`) e devolve o resolvido ou o motivo |

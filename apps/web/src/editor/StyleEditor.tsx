@@ -5,12 +5,12 @@ import { imageSize } from "../media.ts";
 import { InstantPreview, type SamplePhoto } from "./InstantPreview.tsx";
 import { FiltersEditor, TransitionsEditor } from "./ListEditors.tsx";
 import { FieldError, FieldErrors, SchemaField } from "./SchemaField.tsx";
-import { BLOCK_TITLES, BLOCKS, canonical, exportPreset, fitSegment, slugify, type Json, type Preset } from "./schemaUtil.ts";
+import { BLOCK_TITLES, BLOCKS, canonical, exportPreset, SAMPLE_MAX_SECONDS, sampleDuration, slugify, type Json, type Preset } from "./schemaUtil.ts";
 import { TimingSimulator } from "./TimingSimulator.tsx";
 
 const BASE_ID = "limpo";
-const SAMPLE_SECONDS = 10;
-const MAX_SAMPLE_PHOTOS = 6;
+const MAX_SAMPLE_PHOTOS = 9;
+const fmtSecs = (s: number) => s.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
 
 interface LocalPhoto extends SamplePhoto {
   file: File;
@@ -166,16 +166,9 @@ export function StyleEditor() {
     setPhotos((p) => [...p, ...added]);
   }
 
-  /** Quantas fotos cabem nos 10 s da amostra (mesma regra do motor: cartões, transições e efeitos de logo). */
-  function photosForSample(): number {
-    let n = photos.length;
-    while (n > 1 && fitSegment(current!, n, SAMPLE_SECONDS).kind === "too_many") n--;
-    return Math.max(1, n);
-  }
-
   async function renderSample() {
-    const n = photosForSample();
-    const used = photos.slice(0, n);
+    const used = photos;
+    const seconds = sampleDuration(current!, used.length);
     const items = used.map((_, i) => ({
       file: `foto${i + 1}`,
       type: "photo",
@@ -197,9 +190,9 @@ export function StyleEditor() {
     if (roleLogos.length) options.logos = roleLogos;
     if (music) {
       form.append("musica", music.file, music.file.name);
-      options.audio = { file: "musica", start: music.start, duration: SAMPLE_SECONDS };
+      options.audio = { file: "musica", start: music.start, duration: seconds };
     } else {
-      options.timing = { mode: "fixed", total: SAMPLE_SECONDS };
+      options.timing = { mode: "fixed", total: seconds };
     }
     form.append("options", JSON.stringify(options));
     setSample({ sending: true });
@@ -227,7 +220,8 @@ export function StyleEditor() {
 
   const photoConf = current.photo ?? {};
   const photoSkip = ["filters", ...(photoConf.fit === "cover" ? ["background", "autoThreshold"] : photoConf.fit === "contain" ? ["autoThreshold"] : [])];
-  const nSample = photos.length ? photosForSample() : 0;
+  const sampleSecs = photos.length ? sampleDuration(current, photos.length) : 0;
+  const sampleTooLong = sampleSecs > SAMPLE_MAX_SECONDS + 1e-6;
 
   return (
     <FieldErrors.Provider value={fieldErrors}>
@@ -430,8 +424,9 @@ export function StyleEditor() {
           <section className="card">
             <h2>Amostra real</h2>
             <p className="muted small">
-              Vídeo de {SAMPLE_SECONDS} s, em metade da resolução, gerado pelo motor com este estilo.
-              {photos.length > 0 && nSample < photos.length ? ` Usa ${nSample} das ${photos.length} fotos (o que cabe em ${SAMPLE_SECONDS} s).` : ""}
+              Vídeo em metade da resolução, gerado pelo motor com este estilo. A duração depende das fotos: cada uma fica
+              cerca de 3 s na tela, mais os cartões e efeitos de logo do estilo (até {SAMPLE_MAX_SECONDS} s).
+              {photos.length > 0 && !sampleTooLong ? ` Com ${photos.length} ${photos.length === 1 ? "foto" : "fotos"}: ${fmtSecs(sampleSecs)} s.` : ""}
             </p>
             <div className="row wrap">
               <FilePick label="Música (opcional)" accept="audio/*,.mp3,.m4a,.wav" file={music?.file} onFile={(f) => setMusic(f ? { file: f, start: 0 } : null)} />
@@ -444,12 +439,18 @@ export function StyleEditor() {
             </div>
             <button
               className="primary big"
-              disabled={photos.length === 0 || validation.state !== "ok" || sample.sending || (sample.job && ["queued", "processing"].includes(sample.job.status))}
+              disabled={photos.length === 0 || sampleTooLong || validation.state !== "ok" || sample.sending || (sample.job && ["queued", "processing"].includes(sample.job.status))}
               onClick={() => void renderSample()}
             >
               Renderizar amostra
             </button>
             {photos.length === 0 && <p className="muted small">Adicione fotos de exemplo para gerar a amostra.</p>}
+            {sampleTooLong && (
+              <p className="error small">
+                Passou do limite: com {photos.length} fotos e os cartões e efeitos deste estilo, a amostra daria {fmtSecs(sampleSecs)} s, e o
+                máximo é {SAMPLE_MAX_SECONDS} s. Tire fotos ou reduza os cartões e efeitos de logo.
+              </p>
+            )}
             {sample.sending && <p className="muted small">Enviando…</p>}
             {sample.error && <p className="error small">{sample.error}</p>}
             {sample.job && (sample.job.status === "queued" || sample.job.status === "processing") && (
