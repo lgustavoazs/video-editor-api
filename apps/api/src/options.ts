@@ -64,6 +64,11 @@ export const optionsSchema = {
         end: time,
         duration: time,
         loop: { type: "boolean" },
+        guideOnly: {
+          type: "boolean",
+          description:
+            "A música só define a duração e as batidas; o vídeo sai sem ela (para adicionar a música ao postar, pela própria rede social, em músicas sem licença para o vídeo).",
+        },
       },
     },
     timing: {
@@ -180,6 +185,7 @@ export interface VideoOptions {
     end?: Time;
     duration?: Time;
     loop?: boolean;
+    guideOnly?: boolean;
   };
   timing?: { mode?: "audio" | "fixed"; total?: number };
   logos?: { role: "brand" | "partner"; file: string }[];

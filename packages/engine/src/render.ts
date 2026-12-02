@@ -73,7 +73,11 @@ export interface PlanRequest {
   preset: Preset;
   platform: PlatformProfile;
   timing: { mode: "audio" | "fixed"; total?: number };
-  audio?: { file: string } & AudioSegmentInput;
+  /**
+   * Música. Com `guideOnly`, ela só define a duração e as batidas: o vídeo sai sem ela
+   * (para adicionar a música na hora de postar, pela própria rede social).
+   */
+  audio?: { file: string; guideOnly?: boolean } & AudioSegmentInput;
   logos?: { role: LogoRole; file: string }[];
   /** Troca o texto dos cartões de logo neste vídeo ("" tira o texto). */
   cardCaptions?: Partial<Record<CardSlot, string>>;
@@ -185,6 +189,9 @@ function validateRequest(req: PlanRequest): void {
 }
 
 export type CardSlot = "intro" | "between" | "outro";
+
+/** Passagem "rápida" na batida (s). */
+export const BEAT_FAST_PASSAGE = 0.15;
 
 /** Texto de cartão: o mesmo limite do campo no preset. */
 export const MAX_CARD_CAPTION_LENGTH = 60;
@@ -491,10 +498,18 @@ export async function planRender(req: PlanRequest): Promise<RenderPlan> {
     }
   }
 
+  // Sincronizado com corte seco ou rápido: as passagens comuns entre itens encurtam
+  // (cartões e efeitos de logo mantêm as deles).
+  let commonTransition = preset.transition.duration;
+  if (beatGrid && sync && sync.cut !== "style") {
+    commonTransition = sync.cut === "cut" ? 0 : Math.min(BEAT_FAST_PASSAGE, preset.transition.duration);
+    timeline.passages = timeline.passages.map((p) => (p.type === null ? { ...p, duration: commonTransition } : p));
+  }
+
   const timing = computeTiming({
     photoCount,
     fps,
-    transition: preset.transition.duration,
+    transition: commonTransition,
     perPhotoMin: preset.timing.perPhotoMin,
     perPhotoMax: preset.timing.perPhotoMax,
     maxDuration: platform.maxDuration,
@@ -661,6 +676,14 @@ export async function renderVideo(req: RenderRequest): Promise<RenderResult> {
     const transitions = timeline.passages.map((p) => p.type ?? picked.shift()!);
     const starts = segmentStarts(segments, passageFrames, fps);
 
+    // Clarão: flash branco em cada troca comum (na batida) quando sincronizado.
+    const flashes: number[] = [];
+    if (preset.timing.sync?.flash && plan.internal.beats) {
+      timeline.passages.forEach((p, i) => {
+        if (p.type === null) flashes.push(starts[i + 1]! + passageFrames[i]! / fps);
+      });
+    }
+
     // Pulso na batida: zoom que sobe e volta em cada batida (ou no começo de cada compasso) dentro das fotos.
     const sync = preset.timing.sync;
     if (sync && sync.pulse !== "off" && plan.internal.beats) {
@@ -778,7 +801,8 @@ export async function renderVideo(req: RenderRequest): Promise<RenderResult> {
       titleLayout,
       watermarks,
       effects,
-      audio: segment
+      flashes,
+      audio: segment && !req.audio?.guideOnly
         ? { inputIndex: inputs.length, start: segment.start, segmentLength: segment.length, loop: segment.loop }
         : undefined,
     });
@@ -797,7 +821,7 @@ export async function renderVideo(req: RenderRequest): Promise<RenderResult> {
     for (const [index, file] of inputs.entries()) {
       args.push(...(inputOptions.get(index) ?? ["-threads", "1"]), "-i", file);
     }
-    if (req.audio) args.push("-i", req.audio.file);
+    if (req.audio && !req.audio.guideOnly) args.push("-i", req.audio.file);
     args.push("-filter_complex", graph.graph, "-map", `[${graph.videoLabel}]`);
     if (graph.audioLabel) {
       args.push("-map", `[${graph.audioLabel}]`, "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2");

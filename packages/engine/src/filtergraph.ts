@@ -134,6 +134,8 @@ export interface FiltergraphInput {
   title?: { textFile: string };
   watermarks?: WatermarkLayer[];
   effects?: LogoEffect[];
+  /** Instantes (s) de um flash branco curto (troca de foto na batida). */
+  flashes?: number[];
   /** Margens do título, quando diferem das do restante do texto (ex.: para não cobrir a marca d'água). */
   titleLayout?: TextLayout;
   audio?: {
@@ -332,6 +334,20 @@ export function buildFiltergraph(input: FiltergraphInput): Filtergraph {
     parts.push(`[${videoLabel}]${finish.join(",")}[vfin]`);
     videoLabel = "vfin";
   }
+  // Clarão: três quadros brancos que somem (75%, 45%, 20%), em todas as trocas de uma vez.
+  const flashes = input.flashes ?? [];
+  if (flashes.length > 0) {
+    const levels = [0.75, 0.45, 0.2];
+    const boxes = levels.map((alpha, k) => {
+      const enable = flashes
+        .map((t) => `between(t,${n(t + (k - 0.5) / fps, 4)},${n(t + (k + 0.5) / fps, 4)})`)
+        .join("+");
+      return `drawbox=x=0:y=0:w=iw:h=ih:color=white@${alpha}:t=fill:enable=${quote(enable)}`;
+    });
+    parts.push(`[${videoLabel}]${boxes.join(",")}[vflash]`);
+    videoLabel = "vflash";
+  }
+
   (input.watermarks ?? []).forEach((w, j) => {
     if (w.windows.length === 0) return;
     const logo = `format=rgba${w.opacity < 1 ? `,colorchannelmixer=aa=${n(w.opacity, 3)}` : ""}`;

@@ -103,8 +103,10 @@ Ritmo da música (`timing.sync`):
 
 - As batidas são encontradas no trecho escolhido por análise de sinal (sem IA): ataques do som, andamento e posição de cada batida. A foto nova fica inteira na tela exatamente na batida (a transição termina nela).
 - `every`: `"auto"` (padrão) divide as batidas disponíveis entre as fotos, em compassos (4), meios compassos (2) ou batidas, sem deixar uma foto muito mais longa que outra; `"1"`, `"2"`, `"4"` ou `"8"` fixam o número de batidas de cada foto (o vídeo pode acabar antes da música, com aviso).
+- `cut`: passagem entre fotos na batida: `"cut"` (padrão, corte seco no quadro da batida), `"fast"` (a transição do estilo em 0,15 s) ou `"style"` (as transições normais). `flash: true` acrescenta um clarão branco de 3 quadros em cada troca. Cartões e efeitos de logo mantêm as transições deles.
 - `pulse`: `"off"`, `"bar"` (no começo de cada compasso) ou `"beat"` (em toda batida): um pequeno zoom que sobe e volta (`pulseStrength`, padrão 0,04).
 - Clipes e cartões mantêm a duração deles; a foto seguinte volta a trocar na batida.
+- **Música só como guia** (`audio.guideOnly: true`, ou a caixa no site): a música define a duração e as batidas, mas o vídeo sai sem som. Serve para músicas comerciais: não existe "regra dos 30 segundos"; o uso em vídeo exige autorização. Nesse caso, adicione a música ao postar pela própria rede social, no mesmo trecho.
 - Sem música, ou em música sem batida clara (confiança abaixo de 0,35), as fotos são divididas igualmente e o pedido traz um aviso. O estado do pedido informa `rhythm` (`synced`, `bpm`, `confidence`, `beatsPerPhoto`).
 
 Logos (`branding`):

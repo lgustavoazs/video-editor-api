@@ -66,6 +66,10 @@ export interface CardConfig {
 /** Fotos trocando na batida da música (grupo Ritmo). */
 export interface BeatSyncConfig {
   every: "auto" | "1" | "2" | "4" | "8";
+  /** Passagem entre fotos quando sincronizado: corte seco, rápida ou a do estilo. */
+  cut: "cut" | "fast" | "style";
+  /** Flash branco em cada troca de foto na batida. */
+  flash: boolean;
   pulse: "off" | "bar" | "beat";
   pulseStrength: number;
 }

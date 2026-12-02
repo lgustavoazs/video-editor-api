@@ -369,6 +369,16 @@ export const presetSchema = {
               description:
                 "Automático: cada foto fica um número inteiro de batidas, dentro do mínimo e do máximo por foto, preenchendo o trecho. Valor fixo: todas as fotos ficam o mesmo número de batidas, e o vídeo pode acabar antes da música.",
             },
+            cut: {
+              type: "string", enum: ["cut", "fast", "style"], default: "cut", title: "Passagem na batida",
+              "x-labels": { cut: "Corte seco", fast: "Rápida (0,15 s)", style: "A transição do estilo" },
+              description:
+                "Corte seco: a foto troca de uma vez, no quadro da batida (mais impacto). Rápida: a transição do estilo comprimida, terminando na batida. A do estilo: transições normais (para músicas calmas). Cartões e efeitos de logo mantêm as transições deles.",
+            },
+            flash: {
+              type: "boolean", default: false, title: "Clarão no corte",
+              description: "Um flash branco de 3 quadros em cada troca de foto na batida.",
+            },
             pulse: {
               type: "string", enum: ["off", "bar", "beat"], default: "off", title: "Pulso na batida",
               "x-labels": { off: "Desligado", bar: "No começo de cada compasso", beat: "Em toda batida" },

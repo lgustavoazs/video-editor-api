@@ -144,6 +144,10 @@ describe("arquivos", () => {
       },
     );
   });
+  test("música só como guia vai no pedido", () => {
+    const d = draft({ music: { kind: "library", id: "x", start: 2, end: 20, loop: false, guideOnly: true } });
+    assert.equal((buildRequest(d).options.audio as { guideOnly?: boolean }).guideOnly, true);
+  });
   test("texto dos cartões só vai no pedido quando foi trocado", () => {
     assert.equal(buildRequest(draft()).options.cardCaptions, undefined);
     assert.deepEqual(buildRequest(draft({ cardCaptions: { outro: " Patrocínio ", intro: "" } })).options.cardCaptions, {

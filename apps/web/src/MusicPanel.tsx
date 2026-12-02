@@ -143,6 +143,21 @@ export function MusicPanel({ music, onChange, maxDuration, tracks, fades, onFade
       )}
 
       {music.kind !== "none" && (
+        <label className="check guide-only">
+          <input
+            type="checkbox"
+            checked={Boolean(music.guideOnly)}
+            onChange={(e) => onChange({ ...music, guideOnly: e.target.checked })}
+          />
+          Usar a música só como guia (o vídeo sai sem som)
+          <span className="muted small">
+            A música define a duração e as batidas, mas não vai no arquivo. Use para músicas comerciais: adicione a mesma música, no mesmo trecho, ao
+            postar pela rede social.
+          </span>
+        </label>
+      )}
+
+      {music.kind !== "none" && !music.guideOnly && (
         <div className="row wrap">
           <FadeSelect
             label="Início da música"
