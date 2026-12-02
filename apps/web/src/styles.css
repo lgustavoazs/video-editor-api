@@ -1023,3 +1023,10 @@ video.sample-video {
 .beat-info {
   margin: 4px 0 0;
 }
+.guide-only {
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+.guide-only .muted {
+  flex-basis: 100%;
+}

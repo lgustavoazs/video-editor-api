@@ -31,8 +31,8 @@ export interface DraftItem {
 
 export type MusicChoice =
   | { kind: "none"; duration: number }
-  | { kind: "file"; file: File; start: number; end: number; loop: boolean }
-  | { kind: "library"; id: string; start: number; end: number; loop: boolean };
+  | { kind: "file"; file: File; start: number; end: number; loop: boolean; guideOnly?: boolean }
+  | { kind: "library"; id: string; start: number; end: number; loop: boolean; guideOnly?: boolean };
 
 export interface Draft {
   preset: string;
@@ -182,6 +182,7 @@ export function buildRequest(d: Draft): { options: Record<string, unknown>; file
   } else {
     const audio: Record<string, unknown> = { start: round3(m.start), end: round3(m.end) };
     if (m.loop) audio.loop = true;
+    if (m.guideOnly) audio.guideOnly = true;
     if (m.kind === "file") {
       files.push(["musica", m.file]);
       audio.file = "musica";

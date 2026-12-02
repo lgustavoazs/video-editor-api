@@ -10,7 +10,7 @@ export interface StoredRequest {
   preset: Preset;
   platform: string;
   timing: { mode: "audio" | "fixed"; total?: number };
-  audio?: { file: string; start?: number | string; end?: number | string; duration?: number | string; loop?: boolean };
+  audio?: { file: string; start?: number | string; end?: number | string; duration?: number | string; loop?: boolean; guideOnly?: boolean };
   logos?: { role: "brand" | "partner"; file: string }[];
   title?: string;
   cardCaptions?: { intro?: string; outro?: string; between?: string };
