@@ -141,7 +141,7 @@ export const optionsSchema = {
 
 /**
  * Formato de `options` em POST /v1/previews: igual ao de vídeos, mas o preset pode vir
- * inteiro (objeto JSON, como o editor exporta), até 6 itens e sem webhook.
+ * inteiro (objeto JSON, como o editor exporta), até 9 itens e sem webhook.
  */
 export const previewOptionsSchema = (() => {
   const s = structuredClone(optionsSchema) as unknown as {
@@ -153,7 +153,7 @@ export const previewOptionsSchema = (() => {
       { type: "object" },
     ],
   };
-  s.properties.items.maxItems = 6;
+  s.properties.items.maxItems = 9;
   delete s.properties.callbackUrl;
   return s;
 })();

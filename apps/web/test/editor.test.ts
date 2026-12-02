@@ -95,7 +95,7 @@ describe("prévia aproximada", () => {
 });
 
 import { computeTiming } from "../../../packages/engine/src/timing.ts";
-import { changed, describeValue, durationFor, durationRange, fitSegment, timelineShape } from "../src/editor/schemaUtil.ts";
+import { changed, describeValue, durationFor, durationRange, fitSegment, sampleDuration, timelineShape } from "../src/editor/schemaUtil.ts";
 
 describe("simulador de duração (mesma regra do motor)", () => {
   const style = (branding: Record<string, unknown> | null = null) => ({
@@ -130,6 +130,18 @@ describe("simulador de duração (mesma regra do motor)", () => {
     assert.equal(fit.kind, "ok");
     const r = engine(p, 6, 20);
     assert.ok(Math.abs((fit as { perPhoto: number }).perPhoto - r.visiblePerPhoto) < 0.05);
+  });
+
+  test("amostra real: cerca de 3 s por foto, mais cartões; o motor confirma", () => {
+    const plain = style();
+    assert.equal(sampleDuration(plain, 9), 27.6); // 9 × 3,6 − 8 × 0,6
+    assert.ok(Math.abs(engine(plain, 9, sampleDuration(plain, 9)).visiblePerPhoto - 3) < 0.05);
+    const branded = style({ intro: { duration: 2 }, outro: { duration: 2.5 }, between: { duration: 1.5, every: 3 } });
+    const secs = sampleDuration(branded, 9);
+    assert.ok(secs > 30, `${secs}`); // passa do limite: o editor avisa
+    assert.ok(Math.abs(engine(branded, 9, secs).visiblePerPhoto - 3) < 0.05);
+    // estilo com mínimo maior que 3 s usa o mínimo
+    assert.equal(sampleDuration({ ...plain, timing: { perPhotoMin: 4, perPhotoMax: 6 } }, 2), 8.6); // 2 × 4,6 − 0,6
   });
 
   test("com cartões de abertura, entre itens e encerramento", () => {
