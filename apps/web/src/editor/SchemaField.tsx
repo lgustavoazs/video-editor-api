@@ -140,6 +140,48 @@ export function SchemaField({ node, value, onChange, name, path, initial, hasIni
     );
   }
 
+  // Número opcional (null = não definido): caixa para ligar, com o texto do que vale quando desligado.
+  if ((kind === "number" || kind === "integer") && isNullable(node)) {
+    const on = typeof current === "number";
+    const toggle = (
+      <label className="checkbox small">
+        <input
+          type="checkbox"
+          checked={on}
+          onChange={(e) => onChange(e.target.checked ? (node["x-onValue"] ?? node.minimum ?? 0) : null)}
+        />
+        Definir
+      </label>
+    );
+    if (!on) {
+      return (
+        <div className={error ? "field has-error" : "field"}>
+          <span className="field-label">
+            {title}
+            {resetButton}
+          </span>
+          {toggle}
+          <span className="muted small">{[node["x-offLabel"], hint].filter(Boolean).join(" ")}</span>
+          {err}
+        </div>
+      );
+    }
+    return (
+      <div className="nullable-number">
+        {toggle}
+        <SchemaField
+          node={{ ...node, type: node.type.find((x: string) => x !== "null") }}
+          value={value}
+          onChange={onChange}
+          name={name}
+          path={path}
+          initial={initial}
+          hasInitial={hasInitial}
+        />
+      </div>
+    );
+  }
+
   if (kind === "number" || kind === "integer") {
     const min: number = node.minimum ?? 0;
     const max: number = node.maximum ?? 100;

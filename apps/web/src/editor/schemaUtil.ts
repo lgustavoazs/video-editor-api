@@ -343,20 +343,33 @@ export function durationFor(preset: Preset, photos: number, visible: number): nu
   return photos * (visible + s.t) - s.passages + s.cards;
 }
 
-/** Tempo de cada foto na amostra real do editor (limitado ao mínimo e ao máximo do estilo). */
-export const SAMPLE_PER_PHOTO = 3;
 /** Duração máxima da amostra real (igual ao limite de /v1/previews). */
 export const SAMPLE_MAX_SECONDS = 30;
 
-/**
- * Duração da amostra com N fotos: cada foto fica SAMPLE_PER_PHOTO s na tela (dentro da faixa
- * do estilo), mais os cartões, efeitos de logo e passagens que o estilo põe na linha do tempo.
- */
-export function sampleDuration(preset: Preset, photos: number): number {
+/** Tempo ideal de cada foto: o do estilo (dentro da faixa) ou, sem ele, o meio da faixa. */
+export function idealPerPhoto(preset: Preset): number {
   const min = preset.timing?.perPhotoMin ?? 1.5;
   const max = preset.timing?.perPhotoMax ?? 6;
-  const visible = Math.min(max, Math.max(min, SAMPLE_PER_PHOTO));
-  return Math.round(durationFor(preset, photos, visible) * 100) / 100;
+  const ideal = preset.timing?.perPhotoIdeal;
+  if (typeof ideal === "number") return Math.min(max, Math.max(min, ideal));
+  return (min + max) / 2;
+}
+
+/**
+ * Duração sugerida sem música: cada foto fica o tempo ideal na tela, mais os cartões, efeitos de
+ * logo e passagens que o estilo põe na linha do tempo (mesma regra do motor). Clipes entram com a
+ * duração própria (`clips`, em segundos) e contam como itens para os cartões entre itens.
+ */
+export function suggestedDuration(preset: Preset, photos: number, clips: number[] = []): number {
+  const s = timelineShape(preset, photos + clips.length);
+  const clipTotal = clips.reduce((a, x) => a + x, 0);
+  const total = photos * (idealPerPhoto(preset) + s.t) - s.passages + s.cards + clipTotal;
+  return Math.round(total * 100) / 100;
+}
+
+/** Duração da amostra real do editor com N fotos (a sugerida pelo estilo). */
+export function sampleDuration(preset: Preset, photos: number): number {
+  return suggestedDuration(preset, photos);
 }
 
 /** Faixa de duração possível com N fotos, pelo mínimo e máximo por foto do estilo. */

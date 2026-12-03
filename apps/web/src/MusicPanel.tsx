@@ -17,6 +17,8 @@ interface Props {
   presetAudio?: { fadeIn?: number; fadeOut?: number };
   /** Sincronia com a música do estilo escolhido (mostra as batidas na forma de onda). */
   beatSync?: { every?: string } | null;
+  /** Sem música: duração sugerida pelo estilo (tempo ideal por foto, cartões e clipes). */
+  suggested?: { seconds: number; perPhoto: number; photos: number };
 }
 
 /** Batidas encontradas no trecho (instantes na faixa inteira). */
@@ -28,8 +30,9 @@ interface BeatView {
 }
 
 const DEFAULT_SEGMENT = 30;
+const fmtSeconds = (v: number) => v.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
 
-export function MusicPanel({ music, onChange, maxDuration, tracks, fades, onFades, presetAudio, beatSync }: Props) {
+export function MusicPanel({ music, onChange, maxDuration, tracks, fades, onFades, presetAudio, beatSync, suggested }: Props) {
   const fileInput = useRef<HTMLInputElement>(null);
   const [lastFile, setLastFile] = useState<File | undefined>(music.kind === "file" ? music.file : undefined);
   const [fileError, setFileError] = useState("");
@@ -92,17 +95,33 @@ export function MusicPanel({ music, onChange, maxDuration, tracks, fades, onFade
       {fileError && <p className="error small">{fileError}</p>}
 
       {music.kind === "none" && (
-        <label>
-          Duração do vídeo (segundos)
-          <input
-            type="number"
-            min={3}
-            max={maxDuration}
-            step={1}
-            value={music.duration}
-            onChange={(e) => onChange({ kind: "none", duration: Number(e.target.value) })}
-          />
-        </label>
+        <>
+          <label>
+            Duração do vídeo (segundos)
+            <input
+              type="number"
+              min={3}
+              max={maxDuration}
+              step={0.1}
+              value={music.duration}
+              onChange={(e) => onChange({ kind: "none", duration: Number(e.target.value), manual: true })}
+            />
+          </label>
+          {suggested && (
+            <p className="muted small">
+              Sugerida pelo estilo: <strong>{fmtSeconds(suggested.seconds)} s</strong>
+              {suggested.photos > 0 ? ` (cerca de ${fmtSeconds(suggested.perPhoto)} s por foto, mais cartões e efeitos de logo)` : ""}.
+              {music.manual && Math.abs(music.duration - suggested.seconds) > 0.001 && (
+                <>
+                  {" "}
+                  <button className="link" onClick={() => onChange({ kind: "none", duration: suggested.seconds })}>
+                    Usar a sugerida
+                  </button>
+                </>
+              )}
+            </p>
+          )}
+        </>
       )}
 
       {music.kind === "file" && (

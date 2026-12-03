@@ -114,7 +114,7 @@ export interface Preset {
     pan: "none" | "left" | "right" | "up" | "down" | "alternate";
   };
   transition: TransitionConfig;
-  timing: { perPhotoMin: number; perPhotoMax: number; sync: BeatSyncConfig | null };
+  timing: { perPhotoMin: number; perPhotoMax: number; perPhotoIdeal: number | null; sync: BeatSyncConfig | null };
   audio: { fadeIn: number; fadeOut: number; volume: number; clipDucking: number };
   letterbox: number;
   text: { title: TitleStyle | null; caption: TextStyle | null } | null;
@@ -204,6 +204,14 @@ export function parsePreset(raw: unknown): Preset {
       "/timing/perPhotoMin",
       `está em ${s(p.timing.perPhotoMin)}, maior que o máximo por foto (${s(p.timing.perPhotoMax)}). ` +
         "O mínimo precisa ser menor ou igual ao máximo.",
+    );
+  }
+  const ideal = p.timing.perPhotoIdeal;
+  if (ideal !== null && ideal !== undefined && (ideal < p.timing.perPhotoMin || ideal > p.timing.perPhotoMax)) {
+    add(
+      "/timing/perPhotoIdeal",
+      `está em ${s(ideal)}, fora da faixa por foto (de ${s(p.timing.perPhotoMin)} a ${s(p.timing.perPhotoMax)}). ` +
+        "Escolha um tempo dentro da faixa ou ajuste o mínimo e o máximo.",
     );
   }
   const b = p.branding;

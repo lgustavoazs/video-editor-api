@@ -42,6 +42,7 @@ test("preset mínimo recebe os padrões do schema", () => {
   assert.equal(p.letterbox, 0);
   assert.equal(p.text, null);
   assert.equal(p.branding, null);
+  assert.equal(p.timing.perPhotoIdeal, null);
 });
 
 test("valores fora da faixa, filtros e transições desconhecidos são rejeitados em português", () => {
@@ -127,6 +128,9 @@ test("mensagens com o nome do campo, a conta e como resolver", () => {
 
   const order = invalid({ ...minimal, timing: { perPhotoMin: 5, perPhotoMax: 2 } });
   assert.match(order.message, /Ritmo › Mínimo por foto \(s\): está em 5 s, maior que o máximo por foto \(2 s\)/);
+
+  const ideal = invalid({ ...minimal, timing: { perPhotoMin: 1.5, perPhotoMax: 4, perPhotoIdeal: 5 } });
+  assert.match(ideal.message, /Ritmo › Tempo ideal por foto \(s\): está em 5 s, fora da faixa por foto \(de 1,5 s a 4 s\)/);
 
   const many = invalid({
     ...minimal,

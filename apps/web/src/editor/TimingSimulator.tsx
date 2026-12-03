@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { durationRange, fitSegment, MAX_VIDEO_SECONDS, type Preset } from "./schemaUtil.ts";
+import { durationRange, fitSegment, idealPerPhoto, MAX_VIDEO_SECONDS, suggestedDuration, type Preset } from "./schemaUtil.ts";
 
 const s = (v: number) => `${(Math.round(v * 10) / 10).toString().replace(".", ",")} s`;
 
@@ -69,6 +69,10 @@ export function TimingSimulator({ preset }: { preset: Preset }) {
               seria recusado.
             </>
           )}
+        </li>
+        <li>
+          Sem música, o site sugere <strong>{s(suggestedDuration(preset, photos))}</strong> para {photos} {photos === 1 ? "foto" : "fotos"} (
+          {s(idealPerPhoto(preset))} por foto, o tempo ideal{typeof preset.timing?.perPhotoIdeal === "number" ? "" : ": o meio da faixa"}).
         </li>
       </ul>
       {preset.timing?.sync && (

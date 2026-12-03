@@ -30,7 +30,8 @@ export interface DraftItem {
 }
 
 export type MusicChoice =
-  | { kind: "none"; duration: number }
+  /** `manual`: a duração foi digitada (sem ele, segue a sugerida pelo estilo). */
+  | { kind: "none"; duration: number; manual?: boolean }
   | { kind: "file"; file: File; start: number; end: number; loop: boolean; guideOnly?: boolean }
   | { kind: "library"; id: string; start: number; end: number; loop: boolean; guideOnly?: boolean };
 
