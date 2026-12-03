@@ -86,6 +86,10 @@ Estilos disponíveis:
 | `retro-quente` | Tons quentes e desbotados, vinheta, grão; fade lento | Título, legenda; marca d'água (marca), encerramento "Apoio" (parceiro) |
 | `preto-e-branco` | P&B com contraste, vinheta e grão fino; fade pelo preto | Título, legenda; marca d'água (marca), encerramento "Apoio" (parceiro) |
 
+Tempo ideal por foto: Limpo 3 s, Cinema 3,5 s, Dinâmico 2 s, Retrô quente 3 s, Preto e branco 3,5 s.
+
+Marca d'água, **Distância da borda**: *Post comum* (padrão; em Reels, 12% no topo, 18% embaixo e 3% nas laterais, fora da legenda), *Segura* (margens de anúncios da Meta: 14%, 35% e 6%) ou *Na borda* (só a margem extra, para vídeos que não vão para Reels, TikTok ou Shorts). Em vídeo vertical, evite o canto inferior direito: os botões da rede ficam ali. A prévia rápida desenha a área das logos em tracejado.
+
 Os presets por nicho virão depois, criados com a ficha de nicho.
 
 | Bloco | O que define |
@@ -174,7 +178,7 @@ DATA_DIR=./data ADMIN_KEY=uma-chave-longa-qualquer npm run api   # porta 3000
 | `GET /v1/videos/:id/download` | Baixa o MP4 (aceita `Range`). Depois do prazo: `410` |
 | `DELETE /v1/videos/:id` | Cancela (na fila) ou apaga (pronto). Durante o render: `409` |
 | `GET /v1/presets`, `/v1/presets/:id`, `/v1/presets/schema` | Presets disponíveis e o JSON Schema |
-| `GET /v1/platforms` | Perfis de plataforma (tamanho, duração máxima, zona segura) |
+| `GET /v1/platforms` | Perfis de plataforma (tamanho, duração máxima, zona segura do texto e zona das logos em posts comuns) |
 | `GET /v1/audio` | Biblioteca de músicas e climas disponíveis |
 | `GET /health`, `/docs`, `/openapi.json` | Públicos: healthcheck e documentação |
 | `GET /v1/videos` | Vídeos recentes da chave (últimas 24 h) |

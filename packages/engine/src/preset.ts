@@ -92,6 +92,8 @@ export interface WatermarkConfig {
   position: "top-left" | "top-center" | "top-right" | "bottom-left" | "bottom-center" | "bottom-right";
   width: number;
   opacity: number;
+  /** Distância da borda: zona de posts comuns (padrão), de anúncios ou só a margem. */
+  edge: "post" | "safe" | "edge";
   margin: number;
 }
 

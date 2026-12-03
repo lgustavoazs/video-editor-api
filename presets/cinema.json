@@ -41,6 +41,9 @@
     "duration": 0.7
   },
   "letterbox": 0.07,
+  "timing": {
+    "perPhotoIdeal": 3.5
+  },
   "audio": {
     "fadeIn": 1.0,
     "fadeOut": 2.0

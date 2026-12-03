@@ -51,6 +51,8 @@ export interface Platform {
   fps: number;
   maxDuration: number;
   safeZone: { top: number; bottom: number; left: number; right: number };
+  /** Zona das logos em posts comuns (marca d'água com "Distância da borda" = Post comum). */
+  logoZone: { top: number; bottom: number; left: number; right: number };
 }
 export interface Track {
   id: string;

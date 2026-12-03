@@ -1048,3 +1048,13 @@ video.sample-video {
   margin: 0;
   flex: none;
 }
+
+/* Área das logos na prévia aproximada (Distância da borda) */
+.preview-frame .logo-zone {
+  position: absolute;
+  border: 1px dashed rgba(255, 255, 255, 0.35);
+  pointer-events: none;
+}
+.warn-line {
+  color: var(--warn, #e0a030);
+}

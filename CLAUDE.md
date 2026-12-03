@@ -61,7 +61,7 @@ Site/API que recebe N fotos (+ áudio opcional, com trecho escolhido) e devolve 
 - Fotos demais para a duração: erro `too_many_photos` informando o máximo. Nunca descartar fotos em silêncio.
 - Enquadramento `auto`: usa `contain` (fundo desfocado) quando o corte removeria mais que `autoThreshold` da foto; um `focus` informado força o corte.
 - `zoom` por item (1 a 4, `MAX_ITEM_ZOOM`): janela de corte menor, centrada no foco; acima de 1 força o corte sempre (inclusive em `fit: contain`). Fotos: escala maior no sharp. Clipes: recorta no tamanho original e depois amplia (evita imagens enormes no FFmpeg).
-- Texto e marca d'água respeitam a zona segura da plataforma (`platforms.ts`). A marca d'água não aparece sobre os cartões.
+- Texto respeita a zona segura da plataforma (`safeZone`, margens de anúncios). Marca d'água usa a "Distância da borda" (`edge`): `post` (padrão, `logoZone`: Reels 12%/18%/3%, aproximação para posts comuns), `safe` (a zona do texto) ou `edge` (só a margem extra); posição em `watermarkPosition`. A marca d'água não aparece sobre os cartões.
 - Trecho do áudio: `start` + (`end` ou `duration`, mutuamente exclusivos); corte com recodificação; `loop` repete o trecho.
 - Erros de regra usam `EngineError` com `code` estável (a API devolve 422 para regras e 500 para falhas do servidor).
 - Texto do usuário nunca entra no filtergraph: vai por arquivo (`textfile`).

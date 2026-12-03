@@ -197,11 +197,41 @@ export function InstantPreview({ preset, platform, photos, logos, original = fal
         {titleOn && <TextBox conf={text.title} text="Título de exemplo" frameH={H} safe={sz} />}
         {captionOn && <TextBox conf={text.caption} text="Legenda de exemplo" frameH={H} safe={sz} />}
         {fx && fxProgress !== null && <EffectLogo fx={fx} progress={fxProgress} logos={logos} />}
+        {[...new Set(marks.map((wm) => wm.edge ?? "post"))].map((edge) => {
+          const z = zoneForEdge(platform, edge);
+          const bar = preset.letterbox ?? 0;
+          return (
+            <div
+              key={edge}
+              className="logo-zone"
+              title="Área onde as logos podem ficar (Distância da borda)"
+              style={{
+                top: `${Math.max(z.top, bar) * 100}%`,
+                bottom: `${Math.max(z.bottom, bar) * 100}%`,
+                left: `${z.left * 100}%`,
+                right: `${z.right * 100}%`,
+              }}
+            />
+          );
+        })}
         {onItems &&
           marks.map((wm, i) => (
-            <Watermark key={i} conf={wm} logo={wm.role === "partner" ? logos.partner : logos.brand} frameW={FRAME_W} frameH={H} safe={sz} />
+            <Watermark
+              key={i}
+              conf={wm}
+              logo={wm.role === "partner" ? logos.partner : logos.brand}
+              frameW={FRAME_W}
+              frameH={H}
+              zone={zoneForEdge(platform, wm.edge)}
+              bar={preset.letterbox ?? 0}
+            />
           ))}
       </div>
+      {platform.height > platform.width && marks.some((wm) => wm.position === "bottom-right") && (
+        <p className="muted small warn-line">
+          Logo no canto inferior direito: em Reels, TikTok e Shorts os botões de curtir e compartilhar ficam ali e podem cobrir a logo.
+        </p>
+      )}
       <div className="row preview-controls">
         <button onClick={() => setPlaying((p) => !p)}>{playing ? "Pausar" : "Tocar"}</button>
         <label className="check inline">
@@ -342,15 +372,28 @@ function TextBox(props: { conf: Json; text: string; frameH: number; safe: Platfo
   );
 }
 
-function Watermark(props: { conf: Json; logo?: string; frameW: number; frameH: number; safe: Platform["safeZone"] }) {
+type Zone = Platform["safeZone"];
+
+/** Margens de uma marca d'água conforme a "Distância da borda" (mesma regra do motor). */
+export function zoneForEdge(platform: Platform, edge: string | undefined): Zone {
+  if (edge === "safe") return platform.safeZone;
+  if (edge === "edge") return { top: 0, bottom: 0, left: 0, right: 0 };
+  return platform.logoZone ?? platform.safeZone;
+}
+
+function Watermark(props: { conf: Json; logo?: string; frameW: number; frameH: number; zone: Zone; bar: number }) {
   const c = props.conf;
   const [v, h] = (c.position ?? "top-right").split("-") as [string, string];
-  const m = c.margin ?? 0.02;
+  const m = c.margin ?? 0.015;
+  // Margem em fração da largura (como no motor); na vertical, convertida para a altura.
+  const mY = (m * props.frameW) / props.frameH;
+  const top = Math.max(props.zone.top, props.bar);
+  const bottom = Math.max(props.zone.bottom, props.bar);
   const style: CSSProperties = { width: `${(c.width ?? 0.16) * 100}%`, opacity: c.opacity ?? 0.9 };
-  if (v === "top") style.top = `${(props.safe.top + m) * 100}%`;
-  else style.bottom = `${(props.safe.bottom + m) * 100}%`;
-  if (h === "left") style.left = `${(props.safe.left + m) * 100}%`;
-  else if (h === "right") style.right = `${(props.safe.right + m) * 100}%`;
+  if (v === "top") style.top = `${(top + mY) * 100}%`;
+  else style.bottom = `${(bottom + mY) * 100}%`;
+  if (h === "left") style.left = `${(props.zone.left + m) * 100}%`;
+  else if (h === "right") style.right = `${(props.zone.right + m) * 100}%`;
   else {
     style.left = "50%";
     style.transform = "translateX(-50%)";
