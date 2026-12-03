@@ -13,7 +13,7 @@ export {
   type TitleStyle,
   type WatermarkConfig,
 } from "./preset.js";
-export { getPlatform, listPlatforms, type PlatformProfile, type SafeZone } from "./platforms.js";
+export { getPlatform, listPlatforms, zoneForEdge, type LogoEdge, type PlatformProfile, type SafeZone } from "./platforms.js";
 export {
   ALL_TRANSITIONS,
   pickTransitions,
@@ -39,6 +39,7 @@ export {
   MAX_ITEM_ZOOM,
   planRender,
   renderVideo,
+  watermarkPosition,
   type PlanRequest,
   type RenderItem,
   type RenderPlan,

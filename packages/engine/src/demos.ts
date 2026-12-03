@@ -99,6 +99,7 @@ export async function renderDemo(
       const platform: PlatformProfile = {
         id: "demo", width: W, height: H, fps: FPS, maxDuration: 30,
         safeZone: { top: 0, bottom: 0, left: 0, right: 0 },
+        logoZone: { top: 0, bottom: 0, left: 0, right: 0 },
       };
       const preset = parsePreset({
         id: "demo", version: 1, name: "Demonstração",

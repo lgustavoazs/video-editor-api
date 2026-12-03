@@ -48,7 +48,8 @@
   },
   "timing": {
     "perPhotoMin": 2.0,
-    "perPhotoMax": 7
+    "perPhotoMax": 7,
+    "perPhotoIdeal": 3
   },
   "audio": {
     "fadeIn": 1.5,

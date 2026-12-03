@@ -22,7 +22,7 @@ import {
   type Segment,
   type WatermarkLayer,
 } from "./filtergraph.js";
-import type { PlatformProfile } from "./platforms.js";
+import { zoneForEdge, type PlatformProfile } from "./platforms.js";
 import { coverLoss, prepareCard, preparePhoto, prepareWatermark, resolveFit, type Focus } from "./prepare.js";
 import { cardTransitionOf, type BetweenConfig, type CardConfig, type LogoRole, type Preset, type WatermarkConfig } from "./preset.js";
 import {
@@ -561,6 +561,34 @@ export async function planRender(req: PlanRequest): Promise<RenderPlan> {
   };
 }
 
+/**
+ * Canto da marca d'água (pixels): zona da "Distância da borda" (ou a barra de cinema, a maior),
+ * mais a margem extra (fração da largura, igual nos dois eixos).
+ */
+export function watermarkPosition(
+  platform: PlatformProfile,
+  wm: Pick<WatermarkConfig, "position" | "edge" | "margin">,
+  size: { width: number; height: number },
+  letterboxBar = 0,
+): { x: number; y: number } {
+  const W = platform.width;
+  const H = platform.height;
+  const margin = wm.margin * W;
+  const [vertical, horizontal] = wm.position.split("-") as ["top" | "bottom", "left" | "center" | "right"];
+  const zone = zoneForEdge(platform, wm.edge);
+  const x =
+    horizontal === "left"
+      ? zone.left * W + margin
+      : horizontal === "right"
+        ? W - size.width - zone.right * W - margin
+        : (W - size.width) / 2;
+  const y =
+    vertical === "top"
+      ? Math.max(zone.top * H, letterboxBar) + margin
+      : H - size.height - Math.max(zone.bottom * H, letterboxBar) - margin;
+  return { x, y };
+}
+
 export async function renderVideo(req: RenderRequest): Promise<RenderResult> {
   const started = process.hrtime.bigint();
   const { preset, platform } = req;
@@ -754,21 +782,14 @@ export async function renderVideo(req: RenderRequest): Promise<RenderResult> {
     const watermarks: WatermarkLayer[] = [];
     let titleLayout: TextLayout | undefined;
     const marks = [preset.branding?.watermark, preset.branding?.watermark2].filter((w): w is WatermarkConfig => Boolean(w));
+    const letterboxBar = Math.round(preset.letterbox * H);
     for (const [j, wm] of marks.entries()) {
       const logoFile = logos.get(wm.role);
       if (!logoFile) continue;
       const file = join(workDir, `marca-${j}.png`);
       const size = await prepareWatermark(logoFile, file, Math.round(wm.width * W), Math.round(0.25 * H));
-      const marginX = wm.margin * W;
-      const marginY = wm.margin * W;
-      const [vertical, horizontal] = wm.position.split("-") as ["top" | "bottom", "left" | "center" | "right"];
-      const x =
-        horizontal === "left"
-          ? platform.safeZone.left * W + marginX
-          : horizontal === "right"
-            ? W - size.width - platform.safeZone.right * W - marginX
-            : (W - size.width) / 2;
-      const y = vertical === "top" ? safeTop + marginY : H - size.height - safeBottom - marginY;
+      const vertical = wm.position.startsWith("top") ? "top" : "bottom";
+      const { x, y } = watermarkPosition(platform, wm, size, letterboxBar);
       watermarks.push({ inputIndex: inputs.length, x, y, opacity: wm.opacity, windows });
       inputs.push(file);
       // Título e marca d'água na mesma faixa: o título passa para depois da logo.

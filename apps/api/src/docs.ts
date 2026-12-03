@@ -285,7 +285,7 @@ export function openApiDocument(version: string) {
       "/v1/platforms": {
         get: {
           tags: ["Catálogo"],
-          summary: "Perfis de plataforma (tamanho, duração máxima, zona segura)",
+          summary: "Perfis de plataforma (tamanho, duração máxima, zona segura do texto e zona das logos em posts comuns)",
           security: [{ apiKey: [] }],
           responses: { "200": { description: "Lista" }, ...errors(401) },
         },

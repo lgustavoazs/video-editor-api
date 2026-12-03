@@ -53,9 +53,15 @@ const watermark = (title: string, defaultRole: "brand" | "partner", defaultPosit
       title: "Largura", description: "Fração da largura do quadro",
     },
     opacity: { type: "number", minimum: 0.05, maximum: 1, default: 0.9, title: "Opacidade" },
+    edge: {
+      type: "string", enum: ["post", "safe", "edge"], default: "post", title: "Distância da borda",
+      "x-labels": { post: "Post comum", safe: "Segura (anúncio)", edge: "Na borda" },
+      description:
+        "Quanto a logo se afasta das bordas para não ficar sob a interface da rede (nome, legenda, botões). Post comum: perto das bordas, fora da legenda (Reels: 12% no topo, 18% embaixo, 3% nas laterais). Segura: as margens dos anúncios da Meta (14%, 35% e 6%). Na borda: só a margem extra, para vídeos que não vão para Reels, TikTok ou Shorts (WhatsApp, download). Em vídeo vertical, evite o canto inferior direito: os botões de curtir e compartilhar ficam ali.",
+    },
     margin: {
-      type: "number", minimum: 0, maximum: 0.2, default: 0.02,
-      title: "Margem extra", description: "Somada à zona segura da plataforma",
+      type: "number", minimum: 0, maximum: 0.2, default: 0.015,
+      title: "Margem extra", description: "Somada à distância da borda, em fração da largura do quadro",
     },
   },
 });
