@@ -95,7 +95,7 @@ describe("prévia aproximada", () => {
 });
 
 import { computeTiming } from "../../../packages/engine/src/timing.ts";
-import { changed, describeValue, durationFor, durationRange, fitSegment, sampleDuration, timelineShape } from "../src/editor/schemaUtil.ts";
+import { changed, describeValue, durationFor, durationRange, fitSegment, idealPerPhoto, sampleDuration, suggestedDuration, timelineShape } from "../src/editor/schemaUtil.ts";
 
 describe("simulador de duração (mesma regra do motor)", () => {
   const style = (branding: Record<string, unknown> | null = null) => ({
@@ -132,16 +132,26 @@ describe("simulador de duração (mesma regra do motor)", () => {
     assert.ok(Math.abs((fit as { perPhoto: number }).perPhoto - r.visiblePerPhoto) < 0.05);
   });
 
-  test("amostra real: cerca de 3 s por foto, mais cartões; o motor confirma", () => {
+  test("tempo ideal por foto: o do estilo ou o meio da faixa; o motor confirma", () => {
     const plain = style();
-    assert.equal(sampleDuration(plain, 9), 27.6); // 9 × 3,6 − 8 × 0,6
-    assert.ok(Math.abs(engine(plain, 9, sampleDuration(plain, 9)).visiblePerPhoto - 3) < 0.05);
-    const branded = style({ intro: { duration: 2 }, outro: { duration: 2.5 }, between: { duration: 1.5, every: 3 } });
+    assert.equal(idealPerPhoto(plain), 3.75); // meio de 1,5 a 6
+    assert.equal(sampleDuration(plain, 9), 34.35); // 9 × 4,35 − 8 × 0,6
+    const fast = { ...plain, timing: { perPhotoMin: 1.5, perPhotoMax: 6, perPhotoIdeal: 2 } };
+    assert.equal(idealPerPhoto(fast), 2);
+    assert.equal(sampleDuration(fast, 9), 18.6); // 9 × 2,6 − 8 × 0,6
+    assert.ok(Math.abs(engine(fast, 9, 18.6).visiblePerPhoto - 2) < 0.05);
+    const branded = { ...style({ intro: { duration: 2 }, outro: { duration: 2.5 }, between: { duration: 1.5, every: 3 } }), timing: fast.timing };
     const secs = sampleDuration(branded, 9);
-    assert.ok(secs > 30, `${secs}`); // passa do limite: o editor avisa
-    assert.ok(Math.abs(engine(branded, 9, secs).visiblePerPhoto - 3) < 0.05);
-    // estilo com mínimo maior que 3 s usa o mínimo
-    assert.equal(sampleDuration({ ...plain, timing: { perPhotoMin: 4, perPhotoMax: 6 } }, 2), 8.6); // 2 × 4,6 − 0,6
+    assert.ok(Math.abs(engine(branded, 9, secs).visiblePerPhoto - 2) < 0.05, `${secs}`);
+    // fora da faixa (o servidor recusa) fica limitado à faixa
+    assert.equal(idealPerPhoto({ ...plain, timing: { perPhotoMin: 4, perPhotoMax: 6, perPhotoIdeal: 2 } }), 4);
+  });
+
+  test("duração sugerida com clipes: o clipe entra com a duração própria", () => {
+    const fast = { ...style(), timing: { perPhotoMin: 1.5, perPhotoMax: 6, perPhotoIdeal: 2 } };
+    // 3 itens (2 fotos + clipe de 4 s): 2 × 2,6 − 2 × 0,6 + 4
+    assert.equal(suggestedDuration(fast, 2, [4]), 8);
+    assert.equal(suggestedDuration(fast, 0, [4, 3]), 6.4); // só clipes: 7 − 0,6
   });
 
   test("com cartões de abertura, entre itens e encerramento", () => {

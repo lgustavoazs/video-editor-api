@@ -355,6 +355,13 @@ export const presetSchema = {
           type: "number", minimum: 0.2, maximum: 60, title: "Máximo por foto (s)",
           description: "Maior tempo de cada foto na tela. Com poucas fotos para a duração, o vídeo fica mais curto (com aviso) para não passar deste tempo.",
         },
+        perPhotoIdeal: {
+          type: ["number", "null"], minimum: 0.2, maximum: 60, default: null, title: "Tempo ideal por foto (s)",
+          "x-onValue": 3,
+          "x-offLabel": "Não definido: vale o meio da faixa entre o mínimo e o máximo.",
+          description:
+            "Quanto tempo cada foto fica na tela quando o vídeo não tem música: o site sugere a duração do vídeo a partir dele (fotos × tempo ideal, mais cartões e efeitos de logo), e a amostra desta aba também usa. Precisa ficar entre o mínimo e o máximo por foto. Com música, a duração vem do trecho escolhido.",
+        },
         sync: {
           type: ["object", "null"],
           title: "Sincronizar com a música",

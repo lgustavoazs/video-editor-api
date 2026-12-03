@@ -56,6 +56,7 @@ Site/API que recebe N fotos (+ áudio opcional, com trecho escolhido) e devolve 
 - Músicas comerciais: não há "regra dos 30 segundos" (Lei 9.610, art. 29: todo uso depende de autorização). Nunca colocar músicas comerciais em `audio/` nem no repositório; para o dono, a saída é "música só como guia" e adicionar a música ao postar.
 - Detecção calibrada com ritmos sintéticos (`packages/engine/test/synthMusic.ts`): 90 a 140 BPM certos, batidas a menos de 7 ms; abaixo de ~80 e acima de ~160 BPM ela pode escolher o dobro ou a metade (ambiguidade comum; no automático não atrapalha).
 - Cartão entre itens com `role: "alternate"`: marca, parceiro, marca…; com uma logo só no pedido, usa a que veio.
+- `timing.perPhotoIdeal` (opcional, dentro da faixa): o motor não usa; o site sugere a duração sem música (fotos × ideal + cartões, efeitos e clipes, `suggestedDuration`) e a amostra da aba Estilos usa a mesma conta. Sem ele, vale o meio da faixa.
 - Tudo é quantizado em quadros; a duração final é exata.
 - Fotos demais para a duração: erro `too_many_photos` informando o máximo. Nunca descartar fotos em silêncio.
 - Enquadramento `auto`: usa `contain` (fundo desfocado) quando o corte removeria mais que `autoThreshold` da foto; um `focus` informado força o corte.
@@ -94,7 +95,7 @@ V1.2 (ideia registrada): modelos de composição em camadas; olho de peixe, dupl
 - Arquivos de música no repositório servem para poucas faixas; se a biblioteca crescer, mover para o volume com upload pela administração.
 - `heic-to` (conversão de HEIC no navegador) é LGPL-3.0; para uso comercial, manter como arquivo separado e citar a licença (ou trocar a solução).
 - O preset Limpo não tem título, legenda nem logos (o site avisa); os outros quatro têm.
-- O schema usa anotações próprias para o editor: `x-onlyWhen` (campo só aparece para certos valores de outro campo), `x-preview` (seletor com vídeo de demonstração) e `x-labels` (rótulo de um valor). O Ajv roda sem modo estrito e as ignora.
+- O schema usa anotações próprias para o editor: `x-onlyWhen` (campo só aparece para certos valores de outro campo), `x-preview` (seletor com vídeo de demonstração), `x-labels` (rótulo de um valor) e, em número opcional (`null` = não definido), `x-onValue` (valor ao ligar) e `x-offLabel` (o que vale desligado). O Ajv roda sem modo estrito e as ignora.
 - Ao mudar o visual das demonstrações, suba `DEMOS_VERSION` em `apps/api/src/demos.ts` para gerar de novo.
 - Títulos e descrições do schema aparecem direto no editor: mantê-los em português e sem termos internos.
 - Os estilos genéricos (versão 1) foram aprovados pelo dono pelas amostras em 2026-11-27; ajustes finos podem vir com o editor (3B).

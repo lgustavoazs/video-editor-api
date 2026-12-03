@@ -1030,3 +1030,21 @@ video.sample-video {
 .guide-only .muted {
   flex-basis: 100%;
 }
+
+/* Número opcional do editor (ex.: tempo ideal por foto) */
+.nullable-number > label.checkbox,
+.field > label.checkbox {
+  display: flex;
+  flex-direction: row;
+  gap: 6px;
+  align-items: center;
+  font-weight: normal;
+  width: auto;
+}
+.nullable-number > label.checkbox input,
+.field > label.checkbox input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  flex: none;
+}

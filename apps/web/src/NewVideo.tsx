@@ -6,6 +6,7 @@ import { JobView } from "./JobView.tsx";
 import { buildRequest, PLATFORM_LABELS, validateDraft, type Draft } from "./lib.ts";
 import { LogosPanel } from "./LogosPanel.tsx";
 import { MusicPanel } from "./MusicPanel.tsx";
+import { idealPerPhoto, suggestedDuration, type Preset } from "./editor/schemaUtil.ts";
 
 const EMPTY: Draft = {
   preset: "limpo",
@@ -54,6 +55,29 @@ export function NewVideo({ onCreated, onShowList }: { onCreated: () => void; onS
   const text = presetDetail?.text as { title?: unknown; caption?: unknown } | null | undefined;
   const hasTitle = Boolean(text?.title);
   const hasCaptions = Boolean(text?.caption);
+
+  // Sem música: duração sugerida pelo tempo ideal por foto do estilo, mais cartões e clipes.
+  const photoCount = draft.items.filter((i) => i.kind === "photo").length;
+  const clipSeconds = draft.items
+    .filter((i) => i.kind === "clip")
+    .map((i) => Math.max(0, (i.end ?? i.sourceDuration ?? 0) - (i.start ?? 0)));
+  const suggested =
+    presetDetail && photoCount + clipSeconds.length > 0
+      ? {
+          seconds: Math.min(maxDuration, Math.max(3, suggestedDuration(presetDetail as Preset, photoCount, clipSeconds))),
+          perPhoto: idealPerPhoto(presetDetail as Preset),
+          photos: photoCount,
+        }
+      : undefined;
+  const followSuggestion = draft.music.kind === "none" && !draft.music.manual && suggested !== undefined;
+  useEffect(() => {
+    if (!followSuggestion || !suggested) return;
+    setDraft((d) =>
+      d.music.kind === "none" && !d.music.manual && Math.abs(d.music.duration - suggested.seconds) > 0.001
+        ? { ...d, music: { kind: "none", duration: suggested.seconds } }
+        : d,
+    );
+  }, [followSuggestion, suggested?.seconds]);
 
   async function submit() {
     const problems = validateDraft(draft);
@@ -157,6 +181,7 @@ export function NewVideo({ onCreated, onShowList }: { onCreated: () => void; onS
         beatSync={(presetDetail?.timing as { sync?: { every?: string } | null } | undefined)?.sync}
         maxDuration={maxDuration}
         tracks={tracks}
+        suggested={suggested}
       />
 
       <LogosPanel

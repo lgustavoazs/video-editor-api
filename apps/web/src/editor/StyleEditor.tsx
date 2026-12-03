@@ -5,7 +5,7 @@ import { imageSize } from "../media.ts";
 import { InstantPreview, type SamplePhoto } from "./InstantPreview.tsx";
 import { FiltersEditor, TransitionsEditor } from "./ListEditors.tsx";
 import { FieldError, FieldErrors, SchemaField } from "./SchemaField.tsx";
-import { BLOCK_TITLES, BLOCKS, canonical, exportPreset, SAMPLE_MAX_SECONDS, sampleDuration, slugify, type Json, type Preset } from "./schemaUtil.ts";
+import { BLOCK_TITLES, BLOCKS, canonical, exportPreset, idealPerPhoto, SAMPLE_MAX_SECONDS, sampleDuration, slugify, type Json, type Preset } from "./schemaUtil.ts";
 import { TimingSimulator } from "./TimingSimulator.tsx";
 
 const BASE_ID = "limpo";
@@ -425,7 +425,7 @@ export function StyleEditor() {
             <h2>Amostra real</h2>
             <p className="muted small">
               Vídeo em metade da resolução, gerado pelo motor com este estilo. A duração depende das fotos: cada uma fica
-              cerca de 3 s na tela, mais os cartões e efeitos de logo do estilo (até {SAMPLE_MAX_SECONDS} s).
+              o tempo ideal do estilo na tela ({fmtSecs(idealPerPhoto(current))} s), mais os cartões e efeitos de logo (até {SAMPLE_MAX_SECONDS} s).
               {photos.length > 0 && !sampleTooLong ? ` Com ${photos.length} ${photos.length === 1 ? "foto" : "fotos"}: ${fmtSecs(sampleSecs)} s.` : ""}
             </p>
             <div className="row wrap">
