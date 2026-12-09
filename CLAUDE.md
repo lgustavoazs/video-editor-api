@@ -41,7 +41,7 @@ Site/API que recebe N fotos (+ áudio opcional, com trecho escolhido) e devolve 
   - `media.ts`: HEIC → JPEG com `heic-to/csp` (LGPL; carregado só quando aparece HEIC, em arquivo separado).
   - `editor/` (Fase 3B): `StyleEditor.tsx` (aba Estilos), `SchemaField.tsx` (campo desenhado a partir do nó do schema: faixas, títulos e valores vêm de lá), `ListEditors.tsx` (filtros e transições), `InstantPreview.tsx` (prévia aproximada com CSS), `schemaUtil.ts` (funções puras testadas: exportar só os blocos diferentes do Limpo, filtros → CSS, simulador de duração conferido contra o motor, ↺). `TimingSimulator.tsx`. Erros de validação chegam por `details.fields` e aparecem junto do campo (contexto `FieldErrors`). Sem Ajv no navegador (a CSP bloqueia código gerado): a validação é `POST /v1/presets/validate`.
 - `audio/`: biblioteca de músicas (começa vazia; poucas faixas no repositório, só com licença para uso comercial).
-- `presets/`: um JSON por estilo; `limpo.json` é o neutro, base para os demais (`cinema`, `dinamico`, `retro-quente`, `preto-e-branco`, todos com `extends: limpo`). LUTs em `presets/luts/`. Cuidado com grão forte e transições de pontilhado (`dissolve`): multiplicam o tamanho do arquivo.
+- `presets/`: um JSON por estilo; `limpo.json` é o neutro, base para os demais (`cinema`, `dinamico`, `retro-quente`, `preto-e-branco` e `be-fusegi-cd-short`, do dono, todos com `extends: limpo`). LUTs em `presets/luts/`. Cuidado com grão forte e transições de pontilhado (`dissolve`): multiplicam o tamanho do arquivo.
 - `assets/fonts`: fontes DejaVu (licença livre) para o texto renderizar igual em qualquer máquina.
 - Hospedagem do site: decidido servir pela própria API na Railway (não na Vercel): upload grande sem limite da Vercel e sem chave no navegador.
 

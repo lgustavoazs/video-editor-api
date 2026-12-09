@@ -1,0 +1,107 @@
+{
+  "id": "be-fusegi-cd-short",
+  "version": 1,
+  "name": "Be_FUSEGI_CD_Short",
+  "description": "Short de uma ou duas fotos, 15 segundos, com marca no canto inferior direito ",
+  "extends": "limpo",
+  "photo": {
+    "fit": "auto",
+    "filters": [
+      {
+        "type": "sharpen",
+        "amount": 0.7
+      },
+      {
+        "type": "clarity",
+        "amount": 0.6
+      },
+      {
+        "type": "color",
+        "saturation": 1.12,
+        "contrast": 1.05,
+        "brightness": 0,
+        "temperature": 0
+      }
+    ],
+    "autoThreshold": 0.5,
+    "background": {
+      "type": "blur",
+      "blur": 40,
+      "darken": 0.35,
+      "color": "#000000"
+    }
+  },
+  "motion": {
+    "type": "kenburns",
+    "zoomFrom": 1.1,
+    "zoomTo": 1.5,
+    "direction": "out",
+    "pan": "none"
+  },
+  "transition": {
+    "duration": 0.5,
+    "order": "cycle",
+    "seed": 1,
+    "types": [
+      "dissolve"
+    ]
+  },
+  "timing": {
+    "perPhotoMin": 10,
+    "perPhotoMax": 40.2,
+    "perPhotoIdeal": 10,
+    "sync": null
+  },
+  "audio": {
+    "fadeIn": 0.3,
+    "fadeOut": 1,
+    "volume": 1,
+    "clipDucking": 0.35
+  },
+  "text": {
+    "title": {
+      "position": "top",
+      "size": 0.05,
+      "start": 0.3,
+      "duration": 2.5,
+      "font": "sans-bold",
+      "color": "#ffffff",
+      "box": true,
+      "boxColor": "#000000",
+      "boxOpacity": 0.5,
+      "fade": 0.4
+    },
+    "caption": {
+      "position": "bottom",
+      "size": 0.03,
+      "font": "sans-bold",
+      "color": "#ffffff",
+      "box": true,
+      "boxColor": "#000000",
+      "boxOpacity": 0.5
+    }
+  },
+  "branding": {
+    "watermark": {
+      "role": "brand",
+      "position": "bottom-right",
+      "width": 0.16,
+      "opacity": 0.95,
+      "edge": "edge",
+      "margin": 0.015
+    },
+    "outro": {
+      "role": "partner",
+      "duration": 2,
+      "background": "#0b0b0b",
+      "width": 0.5,
+      "caption": "Apoio",
+      "captionColor": "#ffffff",
+      "secondary": null,
+      "transitionIn": null
+    },
+    "watermark2": null,
+    "intro": null,
+    "between": null
+  }
+}

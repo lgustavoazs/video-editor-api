@@ -85,8 +85,9 @@ Estilos disponíveis:
 | `dinamico` | Nitidez, clareza e cores vivas; deslocamento lateral; transições variadas e rápidas | Título, legenda; marca d'água (marca), encerramento "Apoio" (parceiro) |
 | `retro-quente` | Tons quentes e desbotados, vinheta, grão; fade lento | Título, legenda; marca d'água (marca), encerramento "Apoio" (parceiro) |
 | `preto-e-branco` | P&B com contraste, vinheta e grão fino; fade pelo preto | Título, legenda; marca d'água (marca), encerramento "Apoio" (parceiro) |
+| `be-fusegi-cd-short` | Short de uma foto: nitidez, clareza e cor; aproximação lenta (Ken Burns); passagem pontilhada | Título, legenda; marca d'água no canto inferior direito, na borda (marca), encerramento "Apoio" (parceiro) |
 
-Tempo ideal por foto: Limpo 3 s, Cinema 3,5 s, Dinâmico 2 s, Retrô quente 3 s, Preto e branco 3,5 s.
+Tempo ideal por foto: Limpo 3 s, Cinema 3,5 s, Dinâmico 2 s, Retrô quente 3 s, Preto e branco 3,5 s, Be_FUSEGI_CD_Short 10 s (mínimo 10 s por foto).
 
 Marca d'água, **Distância da borda**: *Post comum* (padrão; em Reels, 12% no topo, 18% embaixo e 3% nas laterais, fora da legenda), *Segura* (margens de anúncios da Meta: 14%, 35% e 6%) ou *Na borda* (só a margem extra, para vídeos que não vão para Reels, TikTok ou Shorts). Em vídeo vertical, evite o canto inferior direito: os botões da rede ficam ali. A prévia rápida desenha a área das logos em tracejado.
 
