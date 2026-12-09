@@ -92,3 +92,32 @@ test("clarão: três quadros brancos que somem, em todas as trocas", () => {
   assert.match(g.graph, /color=white@0\.75:t=fill:enable='between\(t,1\.9833,2\.0167\)'/);
   assert.match(g.graph, /color=white@0\.2:t=fill:enable='between\(t,2\.05,2\.0833\)'/);
 });
+
+test("clarão a 15 quadros/s (pré-visualização): mesmos instantes em segundos; o nível do meio cai entre quadros", () => {
+  const g = buildFiltergraph({
+    preset: preset({ every: "auto" }),
+    platform: { ...getPlatform("instagram_reels"), fps: 15 },
+    segments: [
+      { kind: "photo", frames: 30, zoomFrom: 1, zoomTo: 1, pan: "none", focus: { x: 0.5, y: 0.5 } },
+      { kind: "photo", frames: 30, zoomFrom: 1, zoomTo: 1, pan: "none", focus: { x: 0.5, y: 0.5 } },
+    ],
+    transitions: ["fade"],
+    transitionFrames: 0,
+    passageFrames: [0],
+    total: 4,
+    filterContext: { lutsDir: "/luts" },
+    fontsDir: "/fonts",
+    layout: { frameWidth: 270, frameHeight: 480, marginTop: 25, marginBottom: 25, marginSide: 12 },
+    flashes: [2],
+  });
+  // iguais aos de 30 quadros/s: o clarão dura 0,1 s em qualquer fps
+  assert.match(g.graph, /color=white@0\.75:t=fill:enable='between\(t,1\.9833,2\.0167\)'/);
+  assert.match(g.graph, /color=white@0\.45:t=fill:enable='between\(t,2\.0167,2\.05\)'/);
+  assert.match(g.graph, /color=white@0\.2:t=fill:enable='between\(t,2\.05,2\.0833\)'/);
+  // quadros a 15/s em torno da troca: 2,0 cai na janela de 75%, 2,0667 na de 20%, nenhum na de 45%
+  const frames = [28, 29, 30, 31, 32].map((i) => i / 15);
+  const inside = (a: number, b: number) => frames.filter((t) => t >= a && t <= b).map((t) => Number(t.toFixed(4)));
+  assert.deepEqual(inside(1.9833, 2.0167), [2]);
+  assert.deepEqual(inside(2.0167, 2.05), []);
+  assert.deepEqual(inside(2.05, 2.0833), [2.0667]);
+});

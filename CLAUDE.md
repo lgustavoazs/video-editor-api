@@ -33,7 +33,7 @@ Site/API que recebe N fotos (+ áudio opcional, com trecho escolhido) e devolve 
   - `webhook.ts`: aviso em `done`/`failed`, HMAC-SHA256 (`t=..,v1=..`), 3 novas tentativas persistidas no SQLite; só https e destino público.
   - `audio.ts`: catálogo `audio/library.json` (por `libraryId` ou `mood` + `seed`); catálogo inválido impede o servidor de iniciar.
   - `docs.ts`: OpenAPI 3.1 escrito à mão + Swagger UI em `/docs` (público). Toda rota nova precisa entrar aqui: um teste confere.
-  - Pré-visualização: `kind = "preview"`, metade da resolução, `veryfast`, até 9 itens e 30 s, prioridade na fila.
+  - Pré-visualização: `kind = "preview"`, miniatura escolhida por `options.previewQuality` (`540-30` padrão, `378-15`, `270-30`, `270-15`; ver `previewQuality.ts`), `veryfast`, prioridade na fila; sem limite extra além dos do vídeo (30 itens, duração da plataforma). A amostra da aba Estilos continua em 540×960/30 quadros com teto de 9 fotos e 30 s na tela. No Novo vídeo, `PreviewPanel.tsx` reduz fotos JPEG a 1080 px no navegador e tem um seletor de qualidade TEMPORÁRIO (padrão `270-15`) até o dono escolher.
   - `session.ts`: login do site (`SITE_PASSWORD`) → cookie assinado HttpOnly SameSite=Strict, 30 dias; a sessão vale como a "chave" interna `site` (não vale para `/v1/admin/*`; vale para `/v1/previews`, decisão da 3B). O site compilado (`apps/web/dist`) é servido em `/app` com CSP.
 - `apps/web/src` (Fase 3A, React + Vite, base `/app/`):
   - `lib.ts`: funções puras testadas (montar o pedido, corte com foco, tempos, validação). A ordem do vídeo é a ordem de `items`.

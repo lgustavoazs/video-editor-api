@@ -1058,3 +1058,16 @@ video.sample-video {
 .warn-line {
   color: var(--warn, #e0a030);
 }
+
+/* Pré-visualização do Novo vídeo */
+.preview-panel video {
+  display: block;
+  width: 100%;
+  max-width: 360px;
+  margin: 8px 0;
+  border-radius: 8px;
+  background: #000;
+}
+.preview-panel video.stale {
+  opacity: 0.55;
+}

@@ -310,7 +310,7 @@ export function openApiDocument(version: string) {
       "/v1/previews": {
         post: {
           tags: ["Administração"],
-          summary: "Pré-visualização curta (até 9 itens, 30 s, metade da resolução), com prioridade na fila",
+          summary: "Pré-visualização em miniatura (campo `previewQuality`: tamanho e quadros por segundo), com prioridade na fila",
           description: "O preset pode ser um id ou o preset inteiro (como o editor exporta). Aceita a chave de administrador ou a sessão do site. Consulte em /v1/previews/{id}.",
           security: [{ adminKey: [] }],
           requestBody: multipartBody("#/components/schemas/PreviewOptions", "Campo `options` (JSON, ver PreviewOptions) e os arquivos"),

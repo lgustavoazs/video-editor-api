@@ -26,6 +26,7 @@ import { Db, type JobKind, type JobRow, type KeyRow } from "./db.js";
 import { DemoLibrary } from "./demos.js";
 import { registerDocs } from "./docs.js";
 import { ApiError, toHttpError } from "./errors.js";
+import { DEFAULT_PREVIEW_QUALITY, PREVIEW_QUALITIES } from "./previewQuality.js";
 import { cleanup, inputDir, jobDir, JobQueue, outputFile, scaledPlatform, type StoredRequest } from "./jobs.js";
 import { createKey, findActiveKey, newWebhookSecret, publicKey, RateLimiter, sameSecret } from "./keys.js";
 import { parseOptions, referencedFiles, type VideoOptions } from "./options.js";
@@ -44,8 +45,6 @@ import { checkCallbackUrl, WebhookSender } from "./webhook.js";
 const run = promisify(execFile);
 export const API_VERSION = "3E";
 /** Pré-visualização: metade da resolução da plataforma e no máximo 10 s. */
-export const PREVIEW_SCALE = 0.5;
-export const PREVIEW_MAX_SECONDS = 30;
 
 declare module "fastify" {
   interface FastifyRequest {
@@ -296,8 +295,10 @@ export async function buildApp(
     );
     const platformId = options.platform ?? "instagram_reels";
     getPlatform(platformId); // confere o id (erro unknown_platform)
-    const scale = kind === "preview" ? PREVIEW_SCALE : undefined;
-    const platform = scaledPlatform(platformId, scale);
+    const quality = kind === "preview" ? PREVIEW_QUALITIES[options.previewQuality ?? DEFAULT_PREVIEW_QUALITY] : undefined;
+    const scale = quality?.scale;
+    const fps = quality?.fps;
+    const platform = scaledPlatform(platformId, scale, fps);
     const path = (field: string) => paths.get(field)!;
     const items: RenderItem[] = options.items.map((it) => ({ ...it, type: it.type!, file: path(it.file) }));
 
@@ -324,17 +325,11 @@ export async function buildApp(
       title: options.title,
       cardCaptions: options.cardCaptions,
       scale,
+      fps,
       encode: kind === "preview" ? { x264Preset: "veryfast", crf: 26 } : undefined,
       audioTrack,
     };
     const plan = await planRender({ ...stored, platform, assets: cfg.assets });
-    if (kind === "preview" && plan.duration > PREVIEW_MAX_SECONDS + 1e-6) {
-      throw new ApiError(
-        422,
-        "preview_too_long",
-        `A pré-visualização tem no máximo ${PREVIEW_MAX_SECONDS} s (o pedido daria ${plan.duration.toFixed(1)} s). Use menos itens, timing.total menor ou um trecho de áudio menor.`,
-      );
-    }
     warnings.push(...plan.warnings);
     if (kind === "preview" ? queue.isPreviewFull() : queue.isFull()) {
       throw new ApiError(503, "queue_full", "A fila está cheia. Tente de novo em alguns minutos.");

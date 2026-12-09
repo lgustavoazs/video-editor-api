@@ -68,11 +68,12 @@ export interface Job {
   progress: number;
   queuePosition: number | null;
   createdAt: string;
+  startedAt?: string | null;
   finishedAt: string | null;
   expiresAt: string | null;
   warnings: string[];
   error: { code: string; message: string } | null;
-  result?: { duration: number; width: number; height: number };
+  result?: { duration: number; width: number; height: number; fps?: number };
   sizeBytes?: number | null;
   downloadUrl?: string;
   audioTrack?: { id: string; name: string } | null;
