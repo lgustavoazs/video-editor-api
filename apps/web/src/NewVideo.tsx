@@ -6,6 +6,7 @@ import { JobView } from "./JobView.tsx";
 import { buildRequest, PLATFORM_LABELS, validateDraft, type Draft } from "./lib.ts";
 import { LogosPanel } from "./LogosPanel.tsx";
 import { MusicPanel } from "./MusicPanel.tsx";
+import { PreviewPanel } from "./PreviewPanel.tsx";
 import { idealPerPhoto, suggestedDuration, type Preset } from "./editor/schemaUtil.ts";
 
 const EMPTY: Draft = {
@@ -191,6 +192,8 @@ export function NewVideo({ onCreated, onShowList }: { onCreated: () => void; onS
         captions={draft.cardCaptions ?? {}}
         onCaptions={(cardCaptions) => setDraft((d) => ({ ...d, cardCaptions }))}
       />
+
+      <PreviewPanel draft={draft} validate={() => validateDraft(draft)} />
 
       <section className="card submit">
         {errors.length > 0 && (

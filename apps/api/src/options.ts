@@ -1,6 +1,7 @@
 import { Ajv, type ErrorObject } from "ajv";
 import { ALL_TRANSITIONS } from "@video-editor/engine";
 import { ApiError } from "./errors.js";
+import { DEFAULT_PREVIEW_QUALITY, PREVIEW_QUALITY_IDS, type PreviewQuality } from "./previewQuality.js";
 
 /** Nome de campo do multipart que carrega um arquivo. */
 const field = { type: "string", pattern: "^[A-Za-z0-9_.-]{1,64}$" } as const;
@@ -141,7 +142,7 @@ export const optionsSchema = {
 
 /**
  * Formato de `options` em POST /v1/previews: igual ao de vídeos, mas o preset pode vir
- * inteiro (objeto JSON, como o editor exporta), até 9 itens e sem webhook.
+ * inteiro (objeto JSON, como o editor exporta), sem webhook e com `previewQuality`.
  */
 export const previewOptionsSchema = (() => {
   const s = structuredClone(optionsSchema) as unknown as {
@@ -153,7 +154,13 @@ export const previewOptionsSchema = (() => {
       { type: "object" },
     ],
   };
-  s.properties.items.maxItems = 9;
+  s.properties.previewQuality = {
+    type: "string",
+    enum: PREVIEW_QUALITY_IDS,
+    default: DEFAULT_PREVIEW_QUALITY,
+    description:
+      "Tamanho da pré-visualização: largura em pixels e quadros por segundo (540-30, 378-15, 270-30, 270-15). Menor renderiza bem mais rápido; a miniatura não mostra grão nem nitidez.",
+  };
   delete s.properties.callbackUrl;
   return s;
 })();
@@ -164,6 +171,8 @@ export interface VideoOptions {
   /** Id do preset; nas pré-visualizações também pode ser o preset inteiro. */
   preset?: string | Record<string, unknown>;
   platform?: string;
+  /** Só em /v1/previews: tamanho da pré-visualização (padrão `540-30`). */
+  previewQuality?: PreviewQuality;
   items: {
     file: string;
     type?: "photo" | "clip";

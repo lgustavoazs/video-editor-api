@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
+  DEFAULT_PREVIEW_QUALITY,
+  PREVIEW_QUALITIES,
+  previewPhotoSize,
+  requestSignature,
   brandingSlots,
   buildRequest,
   classify,
@@ -154,5 +158,24 @@ describe("arquivos", () => {
       outro: "Patrocínio",
       intro: "",
     });
+  });
+});
+
+describe("pré-visualização", () => {
+  test("foto grande é reduzida mantendo a proporção; pequena segue como está", () => {
+    assert.deepEqual(previewPhotoSize(4032, 3024), { width: 1080, height: 810 });
+    assert.deepEqual(previewPhotoSize(3024, 4032), { width: 810, height: 1080 });
+    assert.equal(previewPhotoSize(1080, 720), null);
+    assert.equal(previewPhotoSize(800, 600), null);
+  });
+  test("qualidade padrão existe na lista", () => {
+    assert.ok(PREVIEW_QUALITIES.some((q) => q.id === DEFAULT_PREVIEW_QUALITY));
+  });
+  test("assinatura muda com opções ou arquivos", () => {
+    const f = (name: string, size: number) => ({ name, size, lastModified: 1 });
+    const a = requestSignature({ x: 1 }, [["item01", f("a.jpg", 10)]]);
+    assert.equal(a, requestSignature({ x: 1 }, [["item01", f("a.jpg", 10)]]));
+    assert.notEqual(a, requestSignature({ x: 2 }, [["item01", f("a.jpg", 10)]]));
+    assert.notEqual(a, requestSignature({ x: 1 }, [["item01", f("a.jpg", 11)]]));
   });
 });

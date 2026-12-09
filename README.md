@@ -149,7 +149,7 @@ Tela **Estilos** (editor de presets, só no computador):
 - Abrir um estilo existente, duplicar, começar um novo a partir do Limpo ou importar um JSON.
 - Controles gerados a partir do schema dos presets (mesmas faixas do motor): enquadramento, filtros (adicionar, reordenar, remover), movimento, transições, ritmo, barras de cinema, música, título e legendas, logos.
 - **Prévia rápida** no navegador, com as suas fotos de exemplo: cor, P&B, sépia, desfoque, temperatura, vinheta, grão, barras, movimento, textos, marca d'água e cartões. É aproximada; LUT, curvas, nitidez, clareza e o desenho de cada transição só aparecem na amostra real.
-- **Amostra real**: vídeo em metade da resolução (cada foto fica o tempo ideal do estilo, mais cartões e efeitos; até 9 fotos e 30 s), gerado pelo motor com o estilo em edição (fotos, logos e música de exemplo).
+- **Amostra real**: vídeo em metade da resolução (cada foto fica o tempo ideal do estilo, mais cartões e efeitos; até 9 fotos e 30 s na tela), gerado pelo motor com o estilo em edição (fotos, logos e música de exemplo).
 - Cada filtro e ajuste tem uma explicação com exemplo de uso. Na prévia, **Segure para ver o original** mostra as fotos sem filtros, para comparar.
 - **↺** ao lado de um campo alterado volta ao valor de quando o estilo foi aberto (duplo clique no slider faz o mesmo); cada grupo tem **Desfazer as alterações deste grupo**.
 - **Ritmo**: o estilo não define a duração do vídeo; ela vem do trecho da música (ou da duração informada, sem música). O estilo define quanto tempo cada foto pode ficar na tela e, opcionalmente, o **tempo ideal por foto**: sem música, o site sugere a duração a partir dele (fotos × tempo ideal, mais cartões, efeitos e clipes); digitar outra duração desliga a sugestão, e "Usar a sugerida" volta. Sem tempo ideal, vale o meio da faixa. O **simulador de duração** mostra, com a regra do motor, a faixa de duração para N fotos e o que acontece num trecho de X segundos.
@@ -185,7 +185,7 @@ DATA_DIR=./data ADMIN_KEY=uma-chave-longa-qualquer npm run api   # porta 3000
 | `GET /v1/videos` | Vídeos recentes da chave (últimas 24 h) |
 | `GET /v1/audio/:id/file` | Arquivo de uma música da biblioteca |
 | `GET/POST/DELETE /v1/session` | Login do site (senha → cookie de sessão) |
-| `POST /v1/previews` | (admin ou sessão do site) Pré-visualização: até 9 itens, 30 s, metade da resolução, passa na frente da fila |
+| `POST /v1/previews` | (admin ou sessão do site) Pré-visualização em miniatura (`previewQuality`), passa na frente da fila |
 | `GET /v1/previews/:id`, `/v1/previews/:id/download` | Estado e vídeo da pré-visualização |
 | `GET /v1/presets/luts` | Arquivos LUT disponíveis |
 | `POST /v1/presets/validate` | Confere um preset inteiro (com `extends`) e devolve o resolvido ou o motivo |
@@ -239,7 +239,7 @@ O endereço precisa ser `https://` e público (endereços internos são recusado
 
 ### Pré-visualização (editor)
 
-`POST /v1/previews`, com a chave de administrador, aceita o mesmo multipart dos vídeos. O `preset` pode ser um id ou o preset inteiro, como o editor exporta (inclusive com `extends`). O resultado sai em 540×960 (metade da plataforma), encode rápido, e é consultado em `/v1/admin/jobs/:id`.
+`POST /v1/previews`, com a chave de administrador, aceita o mesmo multipart dos vídeos. O `preset` pode ser um id ou o preset inteiro, como o editor exporta (inclusive com `extends`). O tamanho vem de `previewQuality` (`540-30` padrão = metade da plataforma a 30 quadros/s; `378-15`, `270-30` e `270-15` são menores), encode rápido, sem limite além dos do vídeo, e é consultado em `/v1/admin/jobs/:id`.
 
 Do Windows, `scripts/testar-api.ps1` envia uma pasta inteira e baixa o resultado. O script monta `items` com **todas as imagens e vídeos da pasta, em ordem alfabética do nome**. Para controlar a ordem, numere os arquivos com dois dígitos (`01-chegada.jpg`, `02-aquecimento.jpg`...; sem o zero, `10` viria antes de `2`). Deixe a logo fora da pasta e passe com `-Logo`; dentro da pasta ela entraria como foto.
 

@@ -18,17 +18,19 @@ export interface StoredRequest {
   rhythm?: import("@video-editor/engine").RhythmInfo;
   /** Pré-visualização: fração da resolução da plataforma (ex.: 0,5 = 540x960). */
   scale?: number;
+  /** Quadros por segundo da pré-visualização (sem ele, os da plataforma). */
+  fps?: number;
   encode?: { x264Preset?: string; crf?: number };
   /** Música da biblioteca escolhida (para mostrar no estado do pedido). */
   audioTrack?: { id: string; name: string; seed?: number; attribution?: string | null };
 }
 
 /** Plataforma reduzida para pré-visualização (dimensões pares). */
-export function scaledPlatform(id: string, scale = 1) {
+export function scaledPlatform(id: string, scale = 1, fps?: number) {
   const p = getPlatform(id);
-  if (scale === 1) return p;
+  if (scale === 1 && fps === undefined) return p;
   const even = (n: number) => Math.max(2, Math.round((n * scale) / 2) * 2);
-  return { ...p, width: even(p.width), height: even(p.height) };
+  return { ...p, width: even(p.width), height: even(p.height), fps: fps ?? p.fps };
 }
 
 export interface Logger {
@@ -179,7 +181,7 @@ export class JobQueue {
       const output = outputFile(this.cfg, id);
       const result = await renderVideo({
         ...req,
-        platform: scaledPlatform(req.platform, req.scale),
+        platform: scaledPlatform(req.platform, req.scale, req.fps),
         assets: this.cfg.assets,
         output,
         encode: req.encode,

@@ -280,12 +280,34 @@ describe("pré-visualização", () => {
     assert.equal(dl.statusCode, 200);
   });
 
-  test("limites: mais de 30 s, mais de 9 itens e preset inválido", async () => {
-    const long = await post("/v1/previews", { items: Array.from({ length: 9 }, () => ({ file: "f" })), timing: { total: 31 } }, { f: assets.photos[0]! }, admin);
-    assert.equal(long.statusCode, 422);
-    assert.equal(long.json().error.code, "preview_too_long");
-    const many = await post("/v1/previews", { items: Array.from({ length: 10 }, () => ({ file: "f" })) }, { f: assets.photos[0]! }, admin);
+  test("qualidade: miniatura 270x480 a 15 quadros/s e valor inválido", async () => {
+    const res = await post("/v1/previews", { previewQuality: "270-15", items: [{ file: "f" }, { file: "g" }], timing: { total: 4 } }, { f: assets.photos[0]!, g: assets.photos[1]! }, admin);
+    assert.equal(res.statusCode, 202, res.body);
+    const job = await waitJob(res.json().id);
+    assert.equal(job.status, "done", job.error_json ?? "");
+    const result = JSON.parse(job.result_json!);
+    assert.deepEqual([result.width, result.height, result.fps], [270, 480, 15]);
+    assert.equal(result.duration, 4);
+    const bad = await post("/v1/previews", { previewQuality: "ultra", items: [{ file: "f" }] }, { f: assets.photos[0]! }, admin);
+    assert.equal(bad.statusCode, 400);
+    // vídeo comum não aceita o campo
+    const video = await post("/v1/videos", { previewQuality: "270-15", items: [{ file: "f" }] }, { f: assets.photos[0]! }, auth());
+    assert.equal(video.statusCode, 400);
+  });
+
+  test("sem limite de 30 s nem de 9 itens (só os do vídeo: 30 itens e a duração da plataforma)", async () => {
+    const files = Object.fromEntries(assets.photos.map((p, i) => [`f${i}`, p]));
+    const items = Array.from({ length: 12 }, (_, i) => ({ file: `f${i % assets.photos.length}` }));
+    const res = await post("/v1/previews", { previewQuality: "270-15", items, timing: { total: 40 } }, files, admin);
+    assert.equal(res.statusCode, 202, res.body);
+    const job = await waitJob(res.json().id);
+    assert.equal(job.status, "done", job.error_json ?? "");
+    assert.equal(JSON.parse(job.result_json!).duration, 40);
+    const many = await post("/v1/previews", { items: Array.from({ length: 31 }, () => ({ file: "f" })) }, { f: assets.photos[0]! }, admin);
     assert.equal(many.statusCode, 400);
+  });
+
+  test("preset inválido na pré-visualização", async () => {
     const bad = await post("/v1/previews", { preset: { extends: "limpo", id: "x", version: 1, name: "X", audio: { volume: 99 } }, items: [{ file: "f" }], timing: { total: 3 } }, { f: assets.photos[0]! }, admin);
     assert.equal(bad.statusCode, 422);
     assert.equal(bad.json().error.code, "invalid_preset");

@@ -178,6 +178,9 @@ export function segmentStarts(segments: { frames: number }[], passageFrames: num
  * transições encadeadas com xfade, acabamento (barras, título, marca d'água)
  * e o ramo de áudio (corte do trecho, loop, fades).
  */
+/** Quadros por segundo de referência do clarão (cada nível dura 1/30 s). */
+const FLASH_FPS = 30;
+
 export function buildFiltergraph(input: FiltergraphInput): Filtergraph {
   const { preset, platform, segments, layout } = input;
   const { width, height, fps } = platform;
@@ -334,13 +337,16 @@ export function buildFiltergraph(input: FiltergraphInput): Filtergraph {
     parts.push(`[${videoLabel}]${finish.join(",")}[vfin]`);
     videoLabel = "vfin";
   }
-  // Clarão: três quadros brancos que somem (75%, 45%, 20%), em todas as trocas de uma vez.
+  // Clarão: três níveis brancos que somem (75%, 45%, 20%), em todas as trocas de uma vez. Cada
+  // nível dura 1/30 s qualquer que seja o fps (a 15 quadros/s, a pré-visualização mostra o
+  // primeiro e o terceiro: o clarão dura o mesmo, em segundos).
   const flashes = input.flashes ?? [];
   if (flashes.length > 0) {
     const levels = [0.75, 0.45, 0.2];
+    const step = 1 / FLASH_FPS;
     const boxes = levels.map((alpha, k) => {
       const enable = flashes
-        .map((t) => `between(t,${n(t + (k - 0.5) / fps, 4)},${n(t + (k + 0.5) / fps, 4)})`)
+        .map((t) => `between(t,${n(t + (k - 0.5) * step, 4)},${n(t + (k + 0.5) * step, 4)})`)
         .join("+");
       return `drawbox=x=0:y=0:w=iw:h=ih:color=white@${alpha}:t=fill:enable=${quote(enable)}`;
     });

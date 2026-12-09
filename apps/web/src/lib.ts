@@ -209,6 +209,36 @@ export function buildRequest(d: Draft): { options: Record<string, unknown>; file
   return { options, files };
 }
 
+/** Maior lado, em pixels, das fotos enviadas na pré-visualização (a miniatura não precisa do original). */
+export const PREVIEW_PHOTO_MAX_SIDE = 1080;
+
+/** Tamanho de uma foto na pré-visualização; `null` quando já cabe (o arquivo original segue). */
+export function previewPhotoSize(width: number, height: number, maxSide = PREVIEW_PHOTO_MAX_SIDE): { width: number; height: number } | null {
+  const longest = Math.max(width, height);
+  if (!(longest > maxSide)) return null;
+  const k = maxSide / longest;
+  return { width: Math.max(1, Math.round(width * k)), height: Math.max(1, Math.round(height * k)) };
+}
+
+/**
+ * Tamanhos da pré-visualização (largura em pixels e quadros por segundo; os mesmos ids de
+ * `options.previewQuality` da API). TEMPORÁRIO: o seletor serve para comparar a qualidade
+ * visual; depois da escolha, fica só uma.
+ */
+export const PREVIEW_QUALITIES = [
+  { id: "270-15", label: "270×480, 15 quadros/s" },
+  { id: "270-30", label: "270×480, 30 quadros/s" },
+  { id: "378-15", label: "378×672, 15 quadros/s" },
+  { id: "540-30", label: "540×960, 30 quadros/s (a da aba Estilos)" },
+] as const;
+export type PreviewQualityId = (typeof PREVIEW_QUALITIES)[number]["id"];
+export const DEFAULT_PREVIEW_QUALITY: PreviewQualityId = "270-15";
+
+/** Assinatura de um pedido (opções e arquivos): muda quando algo que afeta o vídeo muda. */
+export function requestSignature(options: Record<string, unknown>, files: [string, { name: string; size: number; lastModified: number }][]): string {
+  return JSON.stringify(options) + "|" + files.map(([field, f]) => `${field}:${f.name}:${f.size}:${f.lastModified}`).join(",");
+}
+
 /** Move um item de posição (ordem do vídeo). */
 export function moveItem<T>(list: T[], from: number, to: number): T[] {
   if (from === to || from < 0 || to < 0 || from >= list.length || to >= list.length) return list;
